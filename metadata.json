@@ -1,0 +1,6 @@
+{
+  "name": "Agentic Feature Engineering Workspace",
+  "description": "An interactive, end-to-end design and documentation workspace for automated, harness-engineered agentic feature engineering in financial transactions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
