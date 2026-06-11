@@ -1,0 +1,600 @@
+{
+  "run_id": "run_c86358efde10",
+  "generated_at": "2026-06-11T18:27:16.802431+00:00",
+  "config": {
+    "project_name": "fe-project",
+    "dataset_path": "/app/examples/tabular_titanic.csv",
+    "target_column": "Survived",
+    "task_type": "classification",
+    "cv_strategy": "kfold",
+    "cv_folds": 5,
+    "time_column": null,
+    "group_column": null,
+    "model": "gpt-5.2",
+    "random_seed": 42,
+    "budget": {
+      "max_tokens": 200000,
+      "max_cost_usd": 2.5,
+      "per_call_timeout_s": 90
+    },
+    "sandbox": {
+      "image": "fe-sandbox:latest",
+      "timeout_s": 60,
+      "memory_mb": 1024,
+      "cpu_quota": 1.0,
+      "network": false
+    }
+  },
+  "totals": {
+    "n_features": 15,
+    "n_ranked": 15,
+    "n_rejected": 0,
+    "tokens": 103739,
+    "cost_usd": 0.1875
+  },
+  "ranked": [
+    {
+      "rank": 1,
+      "name": "sex_is_female",
+      "family": "encoding",
+      "description": "Binary encoding of Sex: female=1, male=0 (unknown/missing -> NaN).",
+      "rationale": "Sex is a highly predictive feature in Titanic survival; binary encoding is model-friendly.",
+      "dtype": "float64",
+      "scores": {
+        "name": "sex_is_female",
+        "mi": 0.171233,
+        "abs_corr": 0.600006,
+        "shuffle_corr": 0.093018,
+        "corr_lift": 0.506988,
+        "fold_corrs": [
+          0.3143,
+          0.8165,
+          0.5071,
+          0.7143,
+          0.6571
+        ],
+        "stability": 0.774553,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.392623,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.0,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: sex_is_female\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'sex_is_female'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport numpy as np\nimport pandas as pd\n\nsex = df.get('Sex')\nsex_norm = sex.astype(str).str.strip().str.lower()\nseries = pd.Series(np.where(sex_norm == 'female', 1,\n                            np.where(sex_norm == 'male', 0, np.nan)),\n                   index=df.index, name='sex_is_female')\n# keep as float to allow NaN if any unexpected values appear\nsave(series.astype('float64'))\n"
+    },
+    {
+      "rank": 2,
+      "name": "is_alone_x_female",
+      "family": "interaction",
+      "description": "Interaction between is_alone and sex_is_female (1 if alone and female, else 0).",
+      "rationale": "Being alone may have different survival impact by sex; captures conditional behavior.",
+      "dtype": "int8",
+      "scores": {
+        "name": "is_alone_x_female",
+        "mi": 0.074876,
+        "abs_corr": 0.437229,
+        "shuffle_corr": 0.08658,
+        "corr_lift": 0.350649,
+        "fold_corrs": [
+          0.5292,
+          0.0,
+          0.488,
+          0.6831,
+          0.0976
+        ],
+        "stability": 0.576847,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.258002,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.489869,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: is_alone_x_female\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'is_alone_x_female'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nsibsp = pd.to_numeric(df.get('SibSp'), errors='coerce').fillna(0)\nparch = pd.to_numeric(df.get('Parch'), errors='coerce').fillna(0)\nfamily_size = sibsp + parch + 1\nis_alone = (family_size == 1)\nsex = df.get('Sex').astype(str).str.strip().str.lower()\nfemale = (sex == 'female')\nseries = (is_alone & female).astype('int8')\nseries = pd.Series(series.values, index=df.index, name='is_alone_x_female')\nsave(series)\n"
+    },
+    {
+      "rank": 3,
+      "name": "pclass_3",
+      "family": "encoding",
+      "description": "One-hot indicator for Pclass == 3.",
+      "rationale": "Passenger class is strongly associated with survival; one-hot allows non-monotonic effects.",
+      "dtype": "int8",
+      "scores": {
+        "name": "pclass_3",
+        "mi": 0.055971,
+        "abs_corr": 0.287213,
+        "shuffle_corr": 0.080351,
+        "corr_lift": 0.206862,
+        "fold_corrs": [
+          0.2928,
+          0.4082,
+          0.4781,
+          0.0286,
+          0.239
+        ],
+        "stability": 0.651,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.220244,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.123091,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: pclass_3\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pclass_3'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\npclass = pd.to_numeric(df.get('Pclass'), errors='coerce')\nseries = (pclass == 3).astype('int8')\nseries = pd.Series(series.values, index=df.index, name='pclass_3')\nsave(series)\n"
+    },
+    {
+      "rank": 4,
+      "name": "pclass_2",
+      "family": "encoding",
+      "description": "One-hot indicator for Pclass == 2.",
+      "rationale": "Passenger class is strongly associated with survival; one-hot allows non-monotonic effects.",
+      "dtype": "int8",
+      "scores": {
+        "name": "pclass_2",
+        "mi": 0.111856,
+        "abs_corr": 0.264069,
+        "shuffle_corr": 0.12987,
+        "corr_lift": 0.134199,
+        "fold_corrs": [
+          0.3568,
+          0.1741,
+          0.5976,
+          0.0756,
+          0.0976
+        ],
+        "stability": 0.571103,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.210408,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.580288,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: pclass_2\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pclass_2'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\npclass = pd.to_numeric(df.get('Pclass'), errors='coerce')\nseries = (pclass == 2).astype('int8')\nseries = pd.Series(series.values, index=df.index, name='pclass_2')\nsave(series)\n"
+    },
+    {
+      "rank": 5,
+      "name": "female_in_pclass_1",
+      "family": "interaction",
+      "description": "Interaction: Sex is female AND Pclass == 1.",
+      "rationale": "Captures intersectional survival differences by sex within class.",
+      "dtype": "int8",
+      "scores": {
+        "name": "female_in_pclass_1",
+        "mi": 0.059464,
+        "abs_corr": 0.333333,
+        "shuffle_corr": 0.121212,
+        "corr_lift": 0.212121,
+        "fold_corrs": [
+          0.0,
+          0.7746,
+          0.2548,
+          0.3568,
+          0.2548
+        ],
+        "stability": 0.565262,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.206421,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.369274,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: female_in_pclass_1\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'female_in_pclass_1'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport numpy as np\nimport pandas as pd\n\nsex = df.get('Sex').astype(str).str.strip().str.lower()\nfemale = (sex == 'female')\npclass = pd.to_numeric(df.get('Pclass'), errors='coerce')\nseries = (female & (pclass == 1)).astype('int8')\nseries = pd.Series(series.values, index=df.index, name='female_in_pclass_1')\nsave(series)\n"
+    },
+    {
+      "rank": 6,
+      "name": "female_in_pclass_2",
+      "family": "interaction",
+      "description": "Interaction: Sex is female AND Pclass == 2.",
+      "rationale": "Captures intersectional survival differences by sex within class.",
+      "dtype": "int8",
+      "scores": {
+        "name": "female_in_pclass_2",
+        "mi": 0.08846,
+        "abs_corr": 0.29742,
+        "shuffle_corr": 0.086095,
+        "corr_lift": 0.211325,
+        "fold_corrs": [
+          0.0,
+          0.0,
+          0.488,
+          0.0756,
+          0.378
+        ],
+        "stability": 0.479216,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.203471,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.767031,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: female_in_pclass_2\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'female_in_pclass_2'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport numpy as np\nimport pandas as pd\n\nsex = df.get('Sex').astype(str).str.strip().str.lower()\nfemale = (sex == 'female')\npclass = pd.to_numeric(df.get('Pclass'), errors='coerce')\nseries = (female & (pclass == 2)).astype('int8')\nseries = pd.Series(series.values, index=df.index, name='female_in_pclass_2')\nsave(series)\n"
+    },
+    {
+      "rank": 7,
+      "name": "female_in_pclass_3",
+      "family": "interaction",
+      "description": "Interaction: Sex is female AND Pclass == 3.",
+      "rationale": "Captures intersectional survival differences by sex within class.",
+      "dtype": "int8",
+      "scores": {
+        "name": "female_in_pclass_3",
+        "mi": 0.0,
+        "abs_corr": 0.249057,
+        "shuffle_corr": 0.080851,
+        "corr_lift": 0.168206,
+        "fold_corrs": [
+          0.3143,
+          0.2582,
+          0.0756,
+          0.4781,
+          0.239
+        ],
+        "stability": 0.677962,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.186054,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.650088,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: female_in_pclass_3\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'female_in_pclass_3'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport numpy as np\nimport pandas as pd\n\nsex = df.get('Sex').astype(str).str.strip().str.lower()\nfemale = (sex == 'female')\npclass = pd.to_numeric(df.get('Pclass'), errors='coerce')\nseries = (female & (pclass == 3)).astype('int8')\nseries = pd.Series(series.values, index=df.index, name='female_in_pclass_3')\nsave(series)\n"
+    },
+    {
+      "rank": 8,
+      "name": "log_fare_x_pclass",
+      "family": "interaction",
+      "description": "Interaction: log1p(Fare) multiplied by Pclass (numeric).",
+      "rationale": "Fare meaning differs by class; interaction can separate within-class wealth effects.",
+      "dtype": "float64",
+      "scores": {
+        "name": "log_fare_x_pclass",
+        "mi": 0.043415,
+        "abs_corr": 0.273345,
+        "shuffle_corr": 0.106613,
+        "corr_lift": 0.166732,
+        "fold_corrs": [
+          0.6449,
+          0.0579,
+          0.2746,
+          0.0076,
+          0.1827
+        ],
+        "stability": 0.508182,
+        "nan_ratio": 0.0,
+        "n_unique": 46,
+        "composite": 0.173363,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.67708,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: log_fare_x_pclass\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'log_fare_x_pclass'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport numpy as np\nimport pandas as pd\n\nfare = pd.to_numeric(df.get('Fare'), errors='coerce')\nlog_fare = np.log1p(fare)\npclass = pd.to_numeric(df.get('Pclass'), errors='coerce')\nseries = log_fare * pclass\nseries = pd.Series(series.values, index=df.index, name='log_fare_x_pclass')\nsave(series)\n"
+    },
+    {
+      "rank": 9,
+      "name": "embarked_s",
+      "family": "encoding",
+      "description": "One-hot indicator for Embarked == 'S'.",
+      "rationale": "Embarkation port can proxy route and socio-economic differences affecting survival.",
+      "dtype": "int8",
+      "scores": {
+        "name": "embarked_s",
+        "mi": 0.0,
+        "abs_corr": 0.182597,
+        "shuffle_corr": 0.097328,
+        "corr_lift": 0.085269,
+        "fold_corrs": [
+          0.4781,
+          0.1925,
+          0.5071,
+          0.2928,
+          0.5976
+        ],
+        "stability": 0.735808,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.172742,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.196378,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: embarked_s\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'embarked_s'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nemb = df.get('Embarked').astype(str).str.strip().str.upper()\nseries = (emb == 'S').astype('int8')\nseries = pd.Series(series.values, index=df.index, name='embarked_s')\nsave(series)\n"
+    },
+    {
+      "rank": 10,
+      "name": "is_alone",
+      "family": "aggregation",
+      "description": "Binary flag for traveling alone (family_size == 1).",
+      "rationale": "Solo travelers often have different survival odds than those in groups.",
+      "dtype": "int8",
+      "scores": {
+        "name": "is_alone",
+        "mi": 0.035385,
+        "abs_corr": 0.100504,
+        "shuffle_corr": 0.159131,
+        "corr_lift": 0.0,
+        "fold_corrs": [
+          0.6571,
+          0.5774,
+          0.3143,
+          0.3143,
+          0.3714
+        ],
+        "stability": 0.757727,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.169238,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.473804,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: is_alone\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'is_alone'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nsibsp = pd.to_numeric(df.get('SibSp'), errors='coerce').fillna(0)\nparch = pd.to_numeric(df.get('Parch'), errors='coerce').fillna(0)\nfamily_size = sibsp + parch + 1\nseries = (family_size == 1).astype('int8')\nseries = pd.Series(series.values, index=df.index, name='is_alone')\nsave(series)\n"
+    },
+    {
+      "rank": 11,
+      "name": "embarked_c",
+      "family": "encoding",
+      "description": "One-hot indicator for Embarked == 'C'.",
+      "rationale": "Embarkation port can proxy route and socio-economic differences affecting survival.",
+      "dtype": "int8",
+      "scores": {
+        "name": "embarked_c",
+        "mi": 0.0,
+        "abs_corr": 0.09671,
+        "shuffle_corr": 0.082203,
+        "corr_lift": 0.014506,
+        "fold_corrs": [
+          0.3568,
+          0.1925,
+          0.4781,
+          0.3568,
+          0.488
+        ],
+        "stability": 0.777537,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.159859,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.732279,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: embarked_c\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'embarked_c'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nemb = df.get('Embarked').astype(str).str.strip().str.upper()\nseries = (emb == 'C').astype('int8')\nseries = pd.Series(series.values, index=df.index, name='embarked_c')\nsave(series)\n"
+    },
+    {
+      "rank": 12,
+      "name": "family_size",
+      "family": "aggregation",
+      "description": "Total family/group size onboard computed as SibSp + Parch + 1.",
+      "rationale": "Family/group size influences survival odds via group decision-making and boarding priority.",
+      "dtype": "int64",
+      "scores": {
+        "name": "family_size",
+        "mi": 0.00438,
+        "abs_corr": 0.176225,
+        "shuffle_corr": 0.097955,
+        "corr_lift": 0.07827,
+        "fold_corrs": [
+          0.7061,
+          0.5893,
+          0.4034,
+          0.1757,
+          0.0231
+        ],
+        "stability": 0.600087,
+        "nan_ratio": 0.0,
+        "n_unique": 8,
+        "composite": 0.145688,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.695513,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: family_size\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'family_size'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport numpy as np\nimport pandas as pd\n\nsibsp = pd.to_numeric(df.get('SibSp'), errors='coerce').fillna(0)\nparch = pd.to_numeric(df.get('Parch'), errors='coerce').fillna(0)\nseries = (sibsp + parch + 1).astype('int64')\nseries = pd.Series(series.values, index=df.index, name='family_size')\nsave(series)\n"
+    },
+    {
+      "rank": 13,
+      "name": "fare_per_person",
+      "family": "aggregation",
+      "description": "Per-capita fare computed as Fare / family_size (with safe division).",
+      "rationale": "Normalizes fare (wealth proxy) by group size; can better reflect per-person resources.",
+      "dtype": "float64",
+      "scores": {
+        "name": "fare_per_person",
+        "mi": 0.074723,
+        "abs_corr": 0.12741,
+        "shuffle_corr": 0.128294,
+        "corr_lift": 0.0,
+        "fold_corrs": [
+          0.0888,
+          0.5809,
+          0.0267,
+          0.1528,
+          0.2212
+        ],
+        "stability": 0.523916,
+        "nan_ratio": 0.0,
+        "n_unique": 43,
+        "composite": 0.142145,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.694486,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: fare_per_person\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'fare_per_person'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport numpy as np\nimport pandas as pd\n\nfare = pd.to_numeric(df.get('Fare'), errors='coerce')\nsibsp = pd.to_numeric(df.get('SibSp'), errors='coerce').fillna(0)\nparch = pd.to_numeric(df.get('Parch'), errors='coerce').fillna(0)\nfamily_size = (sibsp + parch + 1).astype(float)\n# safety: family_size should be >=1, but guard anyway\nfamily_size = family_size.mask(family_size <= 0, np.nan)\nseries = fare / family_size\nseries = pd.Series(series.values, index=df.index, name='fare_per_person')\nsave(series)\n"
+    },
+    {
+      "rank": 14,
+      "name": "embarked_q",
+      "family": "encoding",
+      "description": "One-hot indicator for Embarked == 'Q'.",
+      "rationale": "Embarkation port can proxy route and socio-economic differences affecting survival.",
+      "dtype": "int8",
+      "scores": {
+        "name": "embarked_q",
+        "mi": 0.0,
+        "abs_corr": 0.137973,
+        "shuffle_corr": 0.078842,
+        "corr_lift": 0.059131,
+        "fold_corrs": [
+          0.2928,
+          0.0,
+          0.0756,
+          0.0756,
+          0.2548
+        ],
+        "stability": 0.551823,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.128104,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.497485,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: embarked_q\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'embarked_q'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nemb = df.get('Embarked').astype(str).str.strip().str.upper()\nseries = (emb == 'Q').astype('int8')\nseries = pd.Series(series.values, index=df.index, name='embarked_q')\nsave(series)\n"
+    },
+    {
+      "rank": 15,
+      "name": "pclass_1",
+      "family": "encoding",
+      "description": "One-hot indicator for Pclass == 1.",
+      "rationale": "Passenger class is strongly associated with survival; one-hot allows non-monotonic effects.",
+      "dtype": "int8",
+      "scores": {
+        "name": "pclass_1",
+        "mi": 0.0,
+        "abs_corr": 0.093517,
+        "shuffle_corr": 0.117912,
+        "corr_lift": 0.0,
+        "fold_corrs": [
+          0.0756,
+          0.5556,
+          0.1195,
+          0.0976,
+          0.2548
+        ],
+        "stability": 0.55243,
+        "nan_ratio": 0.0,
+        "n_unique": 2,
+        "composite": 0.110486,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.875116,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: pclass_1\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pclass_1'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\npclass = pd.to_numeric(df.get('Pclass'), errors='coerce')\nseries = (pclass == 1).astype('int8')\nseries = pd.Series(series.values, index=df.index, name='pclass_1')\nsave(series)\n"
+    }
+  ],
+  "rejected": [],
+  "findings": [
+    {
+      "id": 1,
+      "run_id": "run_c86358efde10",
+      "agent": "profiler",
+      "category": "insight",
+      "body": "Binary target Survived is moderately balanced in this sample: 27 survived (45%) vs 33 not (55%).",
+      "created_at": "2026-06-11T18:25:45.887494+00:00"
+    },
+    {
+      "id": 2,
+      "run_id": "run_c86358efde10",
+      "agent": "profiler",
+      "category": "insight",
+      "body": "Strong separation by Sex in this sample: survival rate female 0.759 vs male 0.161 (crosstab: female 22/29 survived, male 5/31 survived).",
+      "created_at": "2026-06-11T18:25:47.262931+00:00"
+    },
+    {
+      "id": 3,
+      "run_id": "run_c86358efde10",
+      "agent": "profiler",
+      "category": "warning",
+      "body": "Age has substantial missingness (15/60 = 25%). Missingness differs by target (Survived=1: 29.6% missing vs Survived=0: 21.2%), so missingness itself may carry signal and needs consistent handling in CV.",
+      "created_at": "2026-06-11T18:25:49.092903+00:00"
+    },
+    {
+      "id": 4,
+      "run_id": "run_c86358efde10",
+      "agent": "profiler",
+      "category": "warning",
+      "body": "PassengerId is unique for every row (60/60) and is ID-like; it can act as noise or enable memorization in small-sample CV. Consider excluding or treating carefully downstream.",
+      "created_at": "2026-06-11T18:25:50.696129+00:00"
+    },
+    {
+      "id": 5,
+      "run_id": "run_c86358efde10",
+      "agent": "profiler",
+      "category": "summary",
+      "body": "## Dataset profile (tabular_titanic.csv)\n\n- **Shape:** 60 rows \u00d7 9 columns  \n- **Target:** `Survived` (binary int: {0,1}); **task:** classification; **CV:** kfold; **time column:** none detected\n- **Columns & types**\n  - Numeric: `PassengerId` (int), `Pclass` (int), `Age` (float), `SibSp` (int), `Parch` (int), `Fare` (float), `Survived` (int)\n  - Categorical (string): `Sex` (2 levels), `Embarked` (3 levels)\n- **Missingness**\n  - `Age`: 15 missing (25.0%)\n  - All other columns: 0 missing\n\n## Deeper analyses (computed)\n\n- **Target distribution:** 0 \u2192 33 (55%), 1 \u2192 27 (45%)\n- **Associations / simple signals**\n  - Survival rate by **Sex**: female **0.759** vs male **0.161**\n  - Survival rate by **Pclass**: 1 \u2192 0.538, 2 \u2192 0.727, 3 \u2192 0.333\n  - **Numeric correlations with target (Pearson, on numeric cols):** strongest (by magnitude) include `SibSp` (-0.287) and `Pclass` (-0.219); others are small in this 60-row sample\n- **Missingness pattern check**\n  - `Age` missing rate by target: Survived=1 \u2192 0.296 vs Survived=0 \u2192 0.212\n- **Cardinality / potential IDs**\n  - `PassengerId` is unique (60/60) \u2192 ID-like\n  - No high-cardinality categoricals (`Sex`=2, `Embarked`=3)\n- **Datetime candidates:** none detected from object columns\n- **Leakage scan:** no perfect correlations with `Survived` beyond the target itself; no post-event timestamps present\n\n## Key summary (bullets)\n\n- 60\u00d79 Titanic-like tabular dataset; binary target is fairly balanced (45% positive).\n- Only notable missingness is `Age` (25%); missingness differs by class, so it may be informative and must be handled consistently within folds.\n- `Sex` shows very strong separation in this sample (female survival ~76% vs male ~16%).\n- `Pclass` also differentiates outcomes (class 2 highest survival here; class 3 lowest).\n- `PassengerId` is a unique identifier and may be harmful/noisy in small-sample k-fold settings.\n- Categorical columns are low-cardinality; no obvious datetime fields and no direct leakage columns detected.",
+      "created_at": "2026-06-11T18:25:58.505983+00:00"
+    },
+    {
+      "id": 6,
+      "run_id": "run_c86358efde10",
+      "agent": "planner",
+      "category": "insight",
+      "body": "Aggregation family: create family/group-size style aggregates (e.g., family_size, is_alone) and fare-per-person proxies to capture survival patterns tied to travelling group composition and ticket spending.",
+      "created_at": "2026-06-11T18:26:05.520178+00:00"
+    },
+    {
+      "id": 7,
+      "run_id": "run_c86358efde10",
+      "agent": "planner",
+      "category": "insight",
+      "body": "Lag family: no time column; lags are not applicable and will be skipped to avoid meaningless leakage-like artifacts.",
+      "created_at": "2026-06-11T18:26:05.524165+00:00"
+    },
+    {
+      "id": 8,
+      "run_id": "run_c86358efde10",
+      "agent": "planner",
+      "category": "insight",
+      "body": "Rolling family: no time column; rolling-window features are not applicable and will be skipped.",
+      "created_at": "2026-06-11T18:26:05.527296+00:00"
+    },
+    {
+      "id": 9,
+      "run_id": "run_c86358efde10",
+      "agent": "planner",
+      "category": "insight",
+      "body": "Encoding family: plan includes robust binary/one-hot encodings for Sex and Embarked, plus age_missing indicator to leverage informative missingness safely within k-fold CV.",
+      "created_at": "2026-06-11T18:26:05.530123+00:00"
+    },
+    {
+      "id": 10,
+      "run_id": "run_c86358efde10",
+      "agent": "planner",
+      "category": "insight",
+      "body": "Interaction family: plan emphasizes high-signal interactions with Sex and Pclass (noted strong separation) and with age bands/fare to model non-linear class/sex effects.",
+      "created_at": "2026-06-11T18:26:05.533600+00:00"
+    },
+    {
+      "id": 11,
+      "run_id": "run_c86358efde10",
+      "agent": "planner",
+      "category": "insight",
+      "body": "Datetime family: no datetime columns detected; no datetime-derived features proposed.",
+      "created_at": "2026-06-11T18:26:05.538156+00:00"
+    },
+    {
+      "id": 12,
+      "run_id": "run_c86358efde10",
+      "agent": "planner",
+      "category": "warning",
+      "body": "Other family: PassengerId is unique and ID-like; avoid using it as a predictive feature (or only use coarse transforms if needed) to reduce memorization risk in small-sample k-fold.",
+      "created_at": "2026-06-11T18:26:05.541111+00:00"
+    },
+    {
+      "id": 13,
+      "run_id": "run_c86358efde10",
+      "agent": "planner",
+      "category": "summary",
+      "body": "## Feature Plan\n\n### Aggregation\n1. **family_size** \u2014 Total number of family members onboard computed as `sibsp + parch + 1`.  \n   **Rationale:** Family/group size often influences access to lifeboats and decision-making, impacting `survived`.\n\n2. **is_alone** \u2014 Binary flag for traveling alone (`family_size == 1`).  \n   **Rationale:** Solo travelers tend to have different survival odds than those in groups; often a strong Titanic baseline feature.\n\n3. **fare_per_person** \u2014 Per-capita fare computed as `fare / family_size` (guard against divide-by-zero).  \n   **Rationale:** Normalizes spending/wealth proxy by group size; wealth and cabin access correlate with survival.\n\n---\n\n### Lag\n4. **(none)** \u2014 No lag features proposed because no `time_column` is present.  \n   **Rationale:** Lags are undefined without an ordering variable and can add noise or artifacts.\n\n---\n\n### Rolling\n5. **(none)** \u2014 No rolling-window features proposed because no `time_column` is present.  \n   **Rationale:** Rolling statistics require a meaningful sequence and would be arbitrary here.\n\n---\n\n### Encoding\n6. **sex_is_female** \u2014 Binary encoding of `sex` (female=1, male=0).  \n   **Rationale:** Profiler shows very strong separation by sex (female survival much higher), so a clean encoding is high-signal.\n\n7. **embarked_onehot** \u2014 One-hot encode `embarked` into `embarked_c`, `embarked_q`, `embarked_s`.  \n   **Rationale:** Embarkation port can proxy socio-economic status / route, which can affect `survived`.\n\n8. **pclass_onehot** \u2014 One-hot encode `pclass` into `pclass_1`, `pclass_2`, `pclass_3` (optionally keep numeric too).  \n   **Rationale:** Survival differs by passenger class; one-hot allows non-monotonic effects (notably class 2 highest in this sample).\n\n---\n\n### Interaction\n9. **sex_x_pclass** \u2014 Interaction features between `sex_is_female` and `pclass` (e.g., female_in_pclass_1/2/3).  \n   **Rationale:** The effect of class on survival is typically very different for men vs women, capturing intersectional risk.\n\n10. **is_alone_x_sex** \u2014 Interaction between `is_alone` and `sex_is_female`.  \n    **Rationale:** Being alone may harm survival more for one sex than the other; captures conditional behavioral differences.\n\n11. **fare_x_pclass** \u2014 Interaction such as `fare * pclass` (or `log_fare * pclass`).  \n    **Rationale:** Fare meaning differs by class; within-class spending can further separate survival odds.\n\n---\n\n### Datetime\n12. **(none)** \u2014 No datetime-part features proposed (no datetime columns).  \n    **Rationale:** Not applicable.\n\n---\n\n### Other\n13. **age_missing** \u2014 Indicator that `age` is missing (`age_isnull`).  \n    **Rationale:** Profiler warns age missingness differs by target; this indicator can capture signal while keeping imputation honest within folds.\n\n14. **age_imputed** \u2014 Impute `age` using a training-fold statistic (median overall, or median by `sex` and/or `pclass`).  \n    **Rationale:** Reduces information loss from 25% missingness; fold-wise imputation avoids target leakage in k-fold.\n\n15. **age_band** \u2014 Bucketed age categories (e.g., child/teen/adult/senior) derived from `age_imputed`.  \n    **Rationale:** Survival effects vs age are non-linear; bands capture \u201cchildren first\u201d type thresholds better than raw age.\n\n16. **log_fare** \u2014 `log1p(fare)` transformation.  \n    **Rationale:** Fare is typically heavy-tailed; log transform stabilizes and often improves separability for survival.\n\n17. **ticket_companions_proxy** \u2014 Simple count proxy like `sibsp + parch` (excluding self), separate from `family_size`.  \n    **Rationale:** Distinguishes \u201chas dependents/companions\u201d intensity which can affect evacuation behavior.\n\n18. **drop_or_ignore_passenger_id** \u2014 Explicitly exclude `passengerid` from modeling (or only use as row index).  \n    **Rationale:** Profiler flags it as unique/ID-like; using it risks memorization and unstable k-fold performance on a 60-row sample.",
+      "created_at": "2026-06-11T18:26:18.953721+00:00"
+    }
+  ],
+  "summaries": {
+    "profile": "## Dataset profile (tabular_titanic.csv)\n\n- **Shape:** 60 rows \u00d7 9 columns  \n- **Target:** `Survived` (binary int: {0,1}); **task:** classification; **CV:** kfold; **time column:** none detected\n- **Columns & types**\n  - Numeric: `PassengerId` (int), `Pclass` (int), `Age` (float), `SibSp` (int), `Parch` (int), `Fare` (float), `Survived` (int)\n  - Categorical (string): `Sex` (2 levels), `Embarked` (3 levels)\n- **Missingness**\n  - `Age`: 15 missing (25.0%)\n  - All other columns: 0 missing\n\n## Deeper analyses (computed)\n\n- **Target distribution:** 0 \u2192 33 (55%), 1 \u2192 27 (45%)\n- **Associations / simple signals**\n  - Survival rate by **Sex**: female **0.759** vs male **0.161**\n  - Survival rate by **Pclass**: 1 \u2192 0.538, 2 \u2192 0.727, 3 \u2192 0.333\n  - **Numeric correlations with target (Pearson, on numeric cols):** strongest (by magnitude) include `SibSp` (-0.287) and `Pclass` (-0.219); others are small in this 60-row sample\n- **Missingness pattern check**\n  - `Age` missing rate by target: Survived=1 \u2192 0.296 vs Survived=0 \u2192 0.212\n- **Cardinality / potential IDs**\n  - `PassengerId` is unique (60/60) \u2192 ID-like\n  - No high-cardinality categoricals (`Sex`=2, `Embarked`=3)\n- **Datetime candidates:** none detected from object columns\n- **Leakage scan:** no perfect correlations with `Survived` beyond the target itself; no post-event timestamps present\n\n## Key summary (bullets)\n\n- 60\u00d79 Titanic-like tabular dataset; binary target is fairly balanced (45% positive).\n- Only notable missingness is `Age` (25%); missingness differs by class, so it may be informative and must be handled consistently within folds.\n- `Sex` shows very strong separation in this sample (female survival ~76% vs male ~16%).\n- `Pclass` also differentiates outcomes (class 2 highest survival here; class 3 lowest).\n- `PassengerId` is a unique identifier and may be harmful/noisy in small-sample k-fold settings.\n- Categorical columns are low-cardinality; no obvious datetime fields and no direct leakage columns detected.",
+    "plan": "## Feature Plan\n\n### Aggregation\n1. **family_size** \u2014 Total number of family members onboard computed as `sibsp + parch + 1`.  \n   **Rationale:** Family/group size often influences access to lifeboats and decision-making, impacting `survived`.\n\n2. **is_alone** \u2014 Binary flag for traveling alone (`family_size == 1`).  \n   **Rationale:** Solo travelers tend to have different survival odds than those in groups; often a strong Titanic baseline feature.\n\n3. **fare_per_person** \u2014 Per-capita fare computed as `fare / family_size` (guard against divide-by-zero).  \n   **Rationale:** Normalizes spending/wealth proxy by group size; wealth and cabin access correlate with survival.\n\n---\n\n### Lag\n4. **(none)** \u2014 No lag features proposed because no `time_column` is present.  \n   **Rationale:** Lags are undefined without an ordering variable and can add noise or artifacts.\n\n---\n\n### Rolling\n5. **(none)** \u2014 No rolling-window features proposed because no `time_column` is present.  \n   **Rationale:** Rolling statistics require a meaningful sequence and would be arbitrary here.\n\n---\n\n### Encoding\n6. **sex_is_female** \u2014 Binary encoding of `sex` (female=1, male=0).  \n   **Rationale:** Profiler shows very strong separation by sex (female survival much higher), so a clean encoding is high-signal.\n\n7. **embarked_onehot** \u2014 One-hot encode `embarked` into `embarked_c`, `embarked_q`, `embarked_s`.  \n   **Rationale:** Embarkation port can proxy socio-economic status / route, which can affect `survived`.\n\n8. **pclass_onehot** \u2014 One-hot encode `pclass` into `pclass_1`, `pclass_2`, `pclass_3` (optionally keep numeric too).  \n   **Rationale:** Survival differs by passenger class; one-hot allows non-monotonic effects (notably class 2 highest in this sample).\n\n---\n\n### Interaction\n9. **sex_x_pclass** \u2014 Interaction features between `sex_is_female` and `pclass` (e.g., female_in_pclass_1/2/3).  \n   **Rationale:** The effect of class on survival is typically very different for men vs women, capturing intersectional risk.\n\n10. **is_alone_x_sex** \u2014 Interaction between `is_alone` and `sex_is_female`.  \n    **Rationale:** Being alone may harm survival more for one sex than the other; captures conditional behavioral differences.\n\n11. **fare_x_pclass** \u2014 Interaction such as `fare * pclass` (or `log_fare * pclass`).  \n    **Rationale:** Fare meaning differs by class; within-class spending can further separate survival odds.\n\n---\n\n### Datetime\n12. **(none)** \u2014 No datetime-part features proposed (no datetime columns).  \n    **Rationale:** Not applicable.\n\n---\n\n### Other\n13. **age_missing** \u2014 Indicator that `age` is missing (`age_isnull`).  \n    **Rationale:** Profiler warns age missingness differs by target; this indicator can capture signal while keeping imputation honest within folds.\n\n14. **age_imputed** \u2014 Impute `age` using a training-fold statistic (median overall, or median by `sex` and/or `pclass`).  \n    **Rationale:** Reduces information loss from 25% missingness; fold-wise imputation avoids target leakage in k-fold.\n\n15. **age_band** \u2014 Bucketed age categories (e.g., child/teen/adult/senior) derived from `age_imputed`.  \n    **Rationale:** Survival effects vs age are non-linear; bands capture \u201cchildren first\u201d type thresholds better than raw age.\n\n16. **log_fare** \u2014 `log1p(fare)` transformation.  \n    **Rationale:** Fare is typically heavy-tailed; log transform stabilizes and often improves separability for survival.\n\n17. **ticket_companions_proxy** \u2014 Simple count proxy like `sibsp + parch` (excluding self), separate from `family_size`.  \n    **Rationale:** Distinguishes \u201chas dependents/companions\u201d intensity which can affect evacuation behavior.\n\n18. **drop_or_ignore_passenger_id** \u2014 Explicitly exclude `passengerid` from modeling (or only use as row index).  \n    **Rationale:** Profiler flags it as unique/ID-like; using it risks memorization and unstable k-fold performance on a 60-row sample.",
+    "generate": "",
+    "critique": "## Audit of implemented features (classification; no time column)\n\nNo obvious target leakage or look-ahead bias risk is present across these features: all are row-local transforms/encodings of standard passenger attributes (family composition, fare, sex, class, embarked) and do not reference the label.\n\n### 1) `family_size`\n- **Leakage / look-ahead:** None (row-local: `SibSp + Parch + 1`).\n- **Dtype / NaNs / const:** `int64`, 0% NaN, non-constant (range 1\u20138).\n- **Determinism:** Deterministic.\n- **Keep.**\n\n### 2) `is_alone`\n- **Leakage / look-ahead:** None (derived from `family_size`).\n- **Dtype / NaNs / const:** `int8`, 0% NaN, binary.\n- **Determinism:** Deterministic.\n- **Keep.**\n\n### 3) `fare_per_person`\n- **Leakage / look-ahead:** None (row-local division).\n- **Dtype / NaNs / const:** `float64`, 0% NaN, non-constant.\n- **NaN behavior:** \u201cSafe division\u201d appears to have avoided NaNs in this dataset; ensure denominator is never 0 (it shouldn\u2019t be since `family_size>=1`).\n- **Determinism:** Deterministic.\n- **Keep.**\n\n### 4) `sex_is_female`\n- **Leakage / look-ahead:** None.\n- **Dtype / NaNs / const:** `float64` (even though it\u2019s binary), 0% NaN here; binary values {0,1}.\n- **Note:** Description says unknown/missing \u2192 NaN, but none observed in the produced feature file; that\u2019s fine.\n- **Determinism:** Deterministic.\n- **Keep** (minor dtype nit: could be `int8` but not a rejection issue).\n\n### 5\u20137) `embarked_c`, `embarked_q`, `embarked_s`\n- **Leakage / look-ahead:** None.\n- **Dtype / NaNs / const:** `int8`, 0% NaN, binary.\n- **Potential issue:** If original `Embarked` is missing/unknown, one-hot scheme can create an implicit \u201call zeros\u201d category; that\u2019s standard and not leakage.\n- **Determinism:** Deterministic.\n- **Keep all.**\n\n### 8\u201310) `pclass_1`, `pclass_2`, `pclass_3`\n- **Leakage / look-ahead:** None.\n- **Dtype / NaNs / const:** `int8`, 0% NaN, binary.\n- **Potential issue:** If a model includes all three dummies plus an intercept, there is perfect collinearity (\u201cdummy variable trap\u201d). Many modern models handle it; not a leakage/rejection issue.\n- **Determinism:** Deterministic.\n- **Keep all.**\n\n### 11\u201313) `female_in_pclass_1`, `female_in_pclass_2`, `female_in_pclass_3`\n- **Leakage / look-ahead:** None (simple interactions).\n- **Dtype / NaNs / const:** `int8`, 0% NaN, binary.\n- **Determinism:** Deterministic.\n- **Keep all.**\n\n### 14) `is_alone_x_female`\n- **Leakage / look-ahead:** None.\n- **Dtype / NaNs / const:** `int8`, 0% NaN, binary.\n- **Determinism:** Deterministic.\n- **Keep.**\n\n### 15) `log_fare_x_pclass`\n- **Leakage / look-ahead:** None (row-local transform).\n- **Dtype / NaNs / const:** `float64`, 0% NaN, non-constant.\n- **Potential subtlety:** Multiplies by numeric `Pclass` (1/2/3). This is fine but makes the feature partly ordinal; not leakage.\n- **Determinism:** Deterministic.\n- **Keep.**\n\n## Findings logged\nNo rejections warranted based on: leakage, look-ahead, dtype failures, NaN pathologies, or non-determinism.\n\n---\n\n## Summary\n- **Total reviewed:** 15  \n- **Kept:** 15  \n- **Rejected:** 0  \n- **Rejection reasons:** none"
+  }
+}
