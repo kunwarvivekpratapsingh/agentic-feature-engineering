@@ -41,13 +41,17 @@ class SandboxConfig(BaseModel):
 
 class FEConfig(BaseModel):
     project_name: str = "fe-project"
-    dataset_path: str
-    target_column: str
+    dataset_path: Optional[str] = None       # single-table mode (legacy)
+    target_column: Optional[str] = None
     task_type: TaskType = TaskType.CLASSIFICATION
     cv_strategy: CVStrategy = CVStrategy.KFOLD
     cv_folds: int = 5
     time_column: Optional[str] = None
     group_column: Optional[str] = None
+    # Multi-table mode
+    registry_path: Optional[str] = None      # path to registry.yaml
+    ontology: str = "default"                # ontology name or path
+    problem_statement: Optional[str] = None
     model: str = Field(default_factory=lambda: os.getenv("FE_MODEL", "gpt-5.2"))
     random_seed: int = 42
     budget: Budget = Field(default_factory=Budget)
@@ -55,7 +59,9 @@ class FEConfig(BaseModel):
 
     @field_validator("dataset_path")
     @classmethod
-    def _dataset_exists(cls, v: str) -> str:
+    def _dataset_exists(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
         if not Path(v).expanduser().exists():
             raise ValueError(f"dataset_path does not exist: {v}")
         return str(Path(v).expanduser().resolve())

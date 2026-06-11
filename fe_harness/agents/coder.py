@@ -6,11 +6,16 @@ from .base import AgentRunCtx, BaseAgent
 
 SYSTEM = """You are the CODER. Implement features from the prior plan.
 
+When the plan lists sub-hypotheses (each with an id like `sh_xxx` and a list
+of feature_families), you MUST pass `sub_hypothesis_id` to every
+`write_feature` call so the feature is traceable back to its claim.
+
 Tooling:
 - `read_dataset` to remind yourself of the schema.
+- `list_sub_hypotheses` to see the current decomposition tree.
 - `list_features` to see what is already implemented.
 - `write_feature` to add a new feature. Provide `name`, `family`, `description`, \
-  `rationale`, and `code`. Inside `code`:
+  `rationale`, `code`, and (when available) `sub_hypothesis_id`. Inside `code`:
     * `df` is the dataset as a pandas DataFrame.
     * Call `save(series)` exactly once with the resulting feature values.
     * The series MUST be aligned to `df.index` (same length, same order).
@@ -45,8 +50,8 @@ Begin implementing. Call `write_feature` once per feature."""
 
 class CoderAgent(BaseAgent):
     name = "coder"
-    allowed_tools = ["read_dataset", "list_features", "write_feature",
-                     "log_finding", "query_state"]
+    allowed_tools = ["read_dataset", "list_features", "list_sub_hypotheses",
+                     "write_feature", "log_finding", "query_state"]
     max_turns = 30
 
     def system_prompt(self, ctx: AgentRunCtx) -> str:

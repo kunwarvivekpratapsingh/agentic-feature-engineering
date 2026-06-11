@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Optional
 
 import pandas as pd
 
@@ -37,7 +38,55 @@ class EvaluatorAgent:
             df = pd.read_parquet(dpath)
         else:
             df = pd.read_csv(dpath)
-        y = df[config.target_column]
+
+        # Target resolution.
+        y: Optional[pd.Series] = None
+        if config.target_column and config.target_column in df.columns:
+            y = df[config.target_column]
+        else:
+            # Multi-table mode: derive target from any registered "label" table
+            # that has a FK to the fact table.
+            datasets = ledger.list_datasets(run_id)
+            label_tables = [d for d in datasets if d.get("role") == "label"]
+            fact_tables = [d for d in datasets if d.get("role") == "fact"]
+            if label_tables and fact_tables:
+                fact = fact_tables[0]
+                fact_pk = fact.get("primary_key")
+                label = label_tables[0]
+                refs = label.get("references") or {}
+                # find which column in label points to fact_pk
+                fk_col = None
+                for src_col, tgt in refs.items():
+                    if tgt == f"{fact['name']}.{fact_pk}":
+                        fk_col = src_col
+                        break
+                if fact_pk and fk_col:
+                    try:
+                        from ..datasets import load_table
+                        from ..datasets.registry import DatasetSpec
+                        from pathlib import Path as _P
+                        reg_dir = (_P(config.registry_path).resolve().parent
+                                   if config.registry_path else None)
+                        ldf = load_table(
+                            DatasetSpec(name=label["name"], path=label["path"]),
+                            _P(config.dataset_path).parent,
+                            registry_dir=reg_dir,
+                        )
+                        labeled = set(ldf[fk_col].astype(str).tolist())
+                        y = df[fact_pk].astype(str).isin(labeled).astype(int)
+                        trace.write("target_derived", self.name, {
+                            "method": "label_table_membership",
+                            "fact": fact["name"], "label": label["name"],
+                            "positive_rate": float(y.mean())})
+                    except Exception as e:
+                        trace.write("error", self.name,
+                                    {"error": f"target derivation failed: {e}"})
+
+        if y is None:
+            trace.write("agent_done", self.name,
+                        {"reason": "no target available"})
+            return {"ranked": 0, "kept": 0,
+                    "error": "no target_column and could not derive from label table"}
 
         # Load feature columns
         feature_frames: dict[str, pd.Series] = {}

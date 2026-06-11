@@ -130,6 +130,16 @@ class ToolContext:
             artifact_path=str(artifact) if artifact.exists() else None,
             dtype=dtype,
         )
+        # Optional: bind to a sub-hypothesis if provided
+        sh_id = (args.get("sub_hypothesis_id") or "").strip()
+        family_role = (args.get("family_role") or "").strip()
+        if sh_id or family_role:
+            updates: dict = {}
+            if sh_id:
+                updates["sub_hypothesis_id"] = sh_id
+            if family_role:
+                updates["family_role"] = family_role
+            self.ledger.update_feature(rec.id, **updates)
         return {
             "id": rec.id,
             "name": rec.name,

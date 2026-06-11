@@ -17,6 +17,14 @@ export const api = {
     client.get(`/runs/${id}/findings`, { params: { root } }).then((r) => r.data),
   approvals: (id, root) =>
     client.get(`/runs/${id}/approvals`, { params: { root } }).then((r) => r.data),
+  problemSpace: (id, root) =>
+    client.get(`/runs/${id}/problem_space`, { params: { root } }).then((r) => r.data),
+  hypotheses: (id, root) =>
+    client.get(`/runs/${id}/hypotheses`, { params: { root } }).then((r) => r.data),
+  datasets: (id, root) =>
+    client.get(`/runs/${id}/datasets`, { params: { root } }).then((r) => r.data),
+  kg: (id, root) =>
+    client.get(`/runs/${id}/kg`, { params: { root } }).then((r) => r.data),
   resolveApproval: (runId, apId, decision, note, root) =>
     client
       .post(`/runs/${runId}/approvals/${apId}`, { decision, user_input: note }, {

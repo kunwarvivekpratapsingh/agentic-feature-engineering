@@ -1,0 +1,118 @@
+# Payments domain ontology.
+# Curated, version-controlled, and queried by every agent through `kg.*` tools.
+
+name: payments
+description: "Card-present and card-not-present payment processing."
+
+entities:
+  cardholder:
+    represented_by: [auth.pan_hash, "auth.card_bin + last4"]
+    identity_stability: "low — fraudsters rotate"
+    typical_features: [velocity, recency, geo_consistency, decline_rate]
+  merchant:
+    represented_by: [auth.merchant_id]
+    typical_features: [fraud_rate_lagged, mcc_risk, descriptor_consistency]
+  device:
+    represented_by: [auth.device_id, "auth.ip_country + ua_hash"]
+    typical_features: [pans_per_device, age, emulator_flag]
+  transaction:
+    represented_by: [auth.auth_id]
+    typical_features: [amount_zscore_per_pan, mcc_one_hot, off_hours_flag]
+
+concepts:
+  MCC:
+    description: "Merchant Category Code (ISO-18245). 4 digits, ~1000 codes."
+    risk_buckets:
+      high: [5967, 6051, 7995, 4829, 5816]   # crypto, money transfer, gambling, wire, digital goods
+      med:  [5944, 5732, 5912, 5411, 4511]   # jewelry, electronics, drug, grocery, airline
+      low:  [5812, 5814, 5499, 5942, 5311, 5651, 5621, 5995, 4900, 5300]
+    common_features: [mcc_risk_tier, mcc_one_hot_top20, mcc_30d_fraud_rate]
+  BIN:
+    description: "Bank Identification Number — first 6 of PAN."
+    common_features: [bin_country, bin_brand, bin_funding_type, bin_30d_decline_rate]
+  AVS:
+    description: "Address Verification Service — match between billing address & card."
+    common_features: [avs_match_flag, avs_per_merchant_match_rate]
+  CVV:
+    description: "Card Verification Value verification result."
+    common_features: [cvv_match_flag, cvv_per_device_match_rate]
+  ThreeDS:
+    description: "3D Secure cardholder authentication."
+    common_features: [threeds_used, threeds_frictionless_flag]
+  EntryMode:
+    description: "How the card data was captured at the POS / acquirer."
+    common_features: [is_ecom, is_cnp, is_keyed]
+
+feature_templates:
+  velocity:
+    template: "count(auth) for {entity} in {window} prior to current auth.ts"
+    description: "Pre-event activity volume per entity"
+    default_entities: [cardholder, device, merchant, ip_country]
+    default_windows: [1h, 6h, 24h, 7d, 30d]
+  amount_zscore:
+    template: "(current_amount - mean(amount for {entity} in {window})) / std(...)"
+    description: "How unusual is this transaction amount for the entity"
+    default_entities: [cardholder, merchant]
+    default_windows: [30d, 90d]
+  decline_rate:
+    template: "share of declined auths for {entity} in {window} prior"
+    default_entities: [cardholder, device, bin]
+    default_windows: [24h, 7d, 30d]
+  cross_entity_fanout:
+    template: "count of distinct {entity_b} per {entity_a} in {window}"
+    description: "e.g., distinct PANs per device — CNP enumeration signature"
+    default_pairs: [[device, cardholder], [ip_country, cardholder], [merchant, cardholder]]
+    default_windows: [24h, 7d, 30d]
+  geo_consistency:
+    template: "indicator: card_country == ip_country == merchant_country"
+    default_entities: [transaction]
+  time_of_day:
+    template: "hour-of-day / day-of-week bucket of auth.ts"
+    default_entities: [transaction]
+
+leakage_hazards:
+  fraud_at_auth_time:
+    description: "When predicting fraud at auth time, these are FORBIDDEN."
+    forbidden_tables: [settlement, chargebacks]
+    forbidden_columns:
+      - auth.issuer_score              # internal model output — circular
+      - fraud.confirmed_at             # label timestamp
+      - fraud.fraud_type               # part of the label
+      - fraud.loss_amount_usd
+      - fraud.recovery_status
+      - clearing.presentment_amount    # arrives after auth
+      - clearing.presentment_ts
+    forbidden_joins:
+      - "aggregate over fraud_labels including current auth_id"
+      - "aggregate over fraud_labels filtered to confirmed_at >= current auth.ts"
+    temporal_rule: "every cross-table aggregate MUST filter joined_table.<temporal_column> <= current auth.ts"
+
+temporal_rules:
+  - id: auth_is_origin
+    description: "auth.ts is the temporal origin for fraud-at-auth-time problems"
+  - id: lifecycle_after_auth
+    description: "clearing.presentment_ts, settlement.settlement_date, chargebacks.initiated_at are ALWAYS strictly after auth.ts"
+  - id: label_after_auth
+    description: "fraud.confirmed_at is ALWAYS strictly after auth.ts (3-45d typical lag)"
+  - id: dimension_timeless
+    description: "merchants & devices are timeless lookups unless their onboarded_at/first_seen column is queried"
+
+scheme_codes:
+  visa_dispute:
+    "10.4": "Other Fraud — Card Absent Environment"
+    "11.3": "No Authorization"
+    "13.1": "Merchandise/Services Not Received"
+  mc_dispute:
+    "4837": "No Cardholder Authorization"
+    "4855": "Goods or Services Not Provided"
+  iso8583_response:
+    "00": "Approved"
+    "05": "Do not honor"
+    "14": "Invalid card number"
+    "41": "Lost card"
+    "43": "Stolen card"
+    "51": "Insufficient funds"
+    "54": "Expired card"
+    "57": "Transaction not permitted to cardholder"
+    "65": "Exceeds withdrawal frequency limit"
+    "91": "Issuer or switch inoperative"

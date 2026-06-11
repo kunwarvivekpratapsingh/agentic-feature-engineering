@@ -66,37 +66,144 @@ def _resolve_run_id(root: Path, run_id: Optional[str]) -> str:
 # ---------------------------------------------------------------- /fe-init
 @app.command("init")
 def init_cmd(
-    dataset: Path = typer.Option(..., "--dataset", "-d",
-                                 help="Path to CSV or Parquet dataset"),
-    target: str = typer.Option(..., "--target", "-t",
-                               help="Target column name"),
-    task: TaskType = typer.Option(TaskType.CLASSIFICATION, "--task",
-                                  help="classification | regression | forecasting"),
-    cv: CVStrategy = typer.Option(CVStrategy.KFOLD, "--cv",
-                                  help="kfold | time_based"),
+    dataset: Optional[Path] = typer.Option(None, "--dataset", "-d",
+                                 help="Path to CSV/Parquet (single-table mode)"),
+    target: Optional[str] = typer.Option(None, "--target", "-t",
+                               help="Target column name (single-table mode)"),
+    registry: Optional[Path] = typer.Option(None, "--registry", "-r",
+                                 help="Path to multi-table registry.yaml"),
+    problem: Optional[str] = typer.Option(None, "--problem",
+                                          help="Free-text problem statement"),
+    problem_file: Optional[Path] = typer.Option(None, "--problem-file"),
+    ontology: Optional[str] = typer.Option(None, "--ontology",
+                                           help="Ontology name (e.g. 'payments') or path"),
+    task: TaskType = typer.Option(TaskType.CLASSIFICATION, "--task"),
+    cv: CVStrategy = typer.Option(CVStrategy.KFOLD, "--cv"),
     time_col: Optional[str] = typer.Option(None, "--time-col"),
     folds: int = typer.Option(5, "--folds"),
     model: str = typer.Option("gpt-5.2", "--model"),
     root: Optional[Path] = typer.Option(None, "--root"),
 ):
-    """Scaffold a new fe-harness project + register a run."""
+    """Scaffold a new fe-harness project + register a run.
+
+    Two modes:
+      - single-table:  --dataset PATH --target COL
+      - multi-table:   --registry PATH [--problem TEXT | --problem-file PATH]
+    """
     r = _root(root)
     ensure_project_dir(r)
+
+    statement = problem or ""
+    if problem_file:
+        statement = Path(problem_file).read_text().strip()
+
+    dataset_path: Optional[str] = None
+    ont = ontology or "default"
+    if registry:
+        reg_path = Path(registry).resolve()
+        from .datasets import Registry as _Reg
+        reg = _Reg.from_yaml(reg_path)
+        if not statement:
+            statement = reg.problem_statement
+        ont = ontology or reg.ontology
+        fact = next((d for d in reg.datasets if d.role == "fact"), None)
+        if fact:
+            p = Path(fact.path)
+            if not p.is_absolute():
+                p = reg_path.parent.parent.parent / fact.path if False else Path(fact.path)
+                if not p.is_absolute():
+                    p = (r / fact.path).resolve()
+            dataset_path = str(p) if p.exists() else None
+    elif dataset:
+        dataset_path = str(Path(dataset).resolve())
+
+    if not registry and not target:
+        console.print("[red]Either --registry or both --dataset + --target are required.[/]")
+        raise typer.Exit(1)
+
     cfg = FEConfig(
-        dataset_path=str(dataset),
+        dataset_path=dataset_path,
         target_column=target,
         task_type=task,
         cv_strategy=cv,
         time_column=time_col,
         cv_folds=folds,
         model=model,
+        registry_path=str(Path(registry).resolve()) if registry else None,
+        ontology=ont,
+        problem_statement=statement or None,
     )
     cfg.save(r)
     led = _ledger(r)
     run = led.create_run(cfg.model_dump(mode="json"))
     console.print(f"[green]✓[/] project initialised at [cyan]{r}/.fe[/]")
     console.print(f"[green]✓[/] run id: [bold]{run.id}[/]")
-    console.print(f"  next: `fe profile --run {run.id}`  (or `fe run`)")
+    if registry:
+        console.print(f"  mode: [cyan]multi-table[/] ({registry})")
+        console.print(f"  next: `fe register --run {run.id}` then `fe run`")
+    else:
+        console.print("  mode: [cyan]single-table[/]")
+        console.print(f"  next: `fe profile --run {run.id}`  (or `fe run`)")
+
+
+# ---------------------------------------------------------------- /fe-register
+@app.command("register")
+def register_cmd(run_id: Optional[str] = typer.Option(None, "--run"),
+                 root: Optional[Path] = typer.Option(None, "--root")):
+    """Load the registry into the ledger and profile every table."""
+    r = _root(root)
+    rid = _resolve_run_id(r, run_id)
+    orch = Orchestrator(r, rid)
+    out = orch.phase_register()
+    console.print(f"[green]✓[/] {out.final_text}")
+
+
+# ---------------------------------------------------------------- /fe-kg-build
+@app.command("kg-build")
+def kg_build_cmd(run_id: Optional[str] = typer.Option(None, "--run"),
+                 root: Optional[Path] = typer.Option(None, "--root")):
+    """Build the schema graph (deterministic, no LLM)."""
+    r = _root(root)
+    rid = _resolve_run_id(r, run_id)
+    orch = Orchestrator(r, rid)
+    out = orch.phase_kg_build()
+    console.print(f"[green]✓[/] {out.final_text}")
+
+
+# --------------------------------------------------------------- /fe-understand
+@app.command("understand")
+def understand_cmd(run_id: Optional[str] = typer.Option(None, "--run"),
+                   root: Optional[Path] = typer.Option(None, "--root")):
+    """Understander agent — build the structured problem space."""
+    r = _root(root)
+    rid = _resolve_run_id(r, run_id)
+    orch = Orchestrator(r, rid)
+    out = orch.phase_understand()
+    _render_phase(out.phase, out.final_text)
+
+
+# --------------------------------------------------------------- /fe-hypothesise
+@app.command("hypothesise")
+def hypothesise_cmd(run_id: Optional[str] = typer.Option(None, "--run"),
+                    root: Optional[Path] = typer.Option(None, "--root")):
+    """Hypothesiser agent — top-level hypotheses grounded in data + KG."""
+    r = _root(root)
+    rid = _resolve_run_id(r, run_id)
+    orch = Orchestrator(r, rid)
+    out = orch.phase_hypothesise()
+    _render_phase(out.phase, out.final_text)
+
+
+# ---------------------------------------------------------------- /fe-decompose
+@app.command("decompose")
+def decompose_cmd(run_id: Optional[str] = typer.Option(None, "--run"),
+                  root: Optional[Path] = typer.Option(None, "--root")):
+    """Decomposer agent — sub-hypotheses bound to KG feature families."""
+    r = _root(root)
+    rid = _resolve_run_id(r, run_id)
+    orch = Orchestrator(r, rid)
+    out = orch.phase_decompose()
+    _render_phase(out.phase, out.final_text)
 
 
 # -------------------------------------------------------------- /fe-profile
@@ -217,14 +324,28 @@ def run_cmd(run_id: Optional[str] = typer.Option(None, "--run"),
     rid = _resolve_run_id(r, run_id)
     orch = Orchestrator(r, rid)
     sm = orch.state
-    sequence = [
-        (Phase.PROFILE, orch.phase_profile),
-        (Phase.PLAN, orch.phase_plan),
-        (Phase.GENERATE, orch.phase_generate),
-        (Phase.CRITIQUE, orch.phase_critique),
-        (Phase.RANK, orch.phase_rank),
-        (Phase.REPORT, orch.phase_report),
-    ]
+    is_multi = bool(orch.config.registry_path)
+    if is_multi:
+        sequence = [
+            (Phase.REGISTER,    orch.phase_register),
+            (Phase.KG_BUILD,    orch.phase_kg_build),
+            (Phase.UNDERSTAND,  orch.phase_understand),
+            (Phase.HYPOTHESISE, orch.phase_hypothesise),
+            (Phase.DECOMPOSE,   orch.phase_decompose),
+            (Phase.GENERATE,    orch.phase_generate),
+            (Phase.CRITIQUE,    orch.phase_critique),
+            (Phase.RANK,        orch.phase_rank),
+            (Phase.REPORT,      orch.phase_report),
+        ]
+    else:
+        sequence = [
+            (Phase.PROFILE,  orch.phase_profile),
+            (Phase.PLAN,     orch.phase_plan),
+            (Phase.GENERATE, orch.phase_generate),
+            (Phase.CRITIQUE, orch.phase_critique),
+            (Phase.RANK,     orch.phase_rank),
+            (Phase.REPORT,   orch.phase_report),
+        ]
     for phase, fn in sequence:
         if Phase(orch.ledger.get_run(rid).phase).value >= phase.value and \
                 orch.ledger.get_run(rid).phase == phase.value:

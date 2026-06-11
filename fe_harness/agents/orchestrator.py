@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Optional
 
 from ..config import FEConfig
+from ..datasets import Registry, profile_registry
+from ..kg import Ontology, build_graph, persist_graph
 from ..llm import AgentResult, LLMClient
 from ..memory import FeatureLedger
 from ..sandbox import Sandbox
@@ -16,9 +18,12 @@ from ..trace import TraceWriter
 from .base import AgentRunCtx
 from .coder import CoderAgent
 from .critic import CriticAgent
+from .decomposer import DecomposerAgent
 from .evaluator import EvaluatorAgent
+from .hypothesiser import HypothesiserAgent
 from .planner import PlannerAgent
 from .profiler import ProfilerAgent
+from .understander import UnderstanderAgent
 
 
 _REJECT_RE = re.compile(r"REJECT\s+([a-zA-Z_][a-zA-Z0-9_]{0,63})\s*:", re.MULTILINE)
@@ -88,19 +93,125 @@ class Orchestrator:
                          {"phase": "init"})
         return PhaseOutput(Phase.INIT, "initialised", 0, 0.0)
 
+    # -------------------------------------------------------- phase: register
+    def phase_register(self) -> PhaseOutput:
+        """Load the registry YAML, profile every table, persist into ledger."""
+        self.state.set_phase(Phase.REGISTER)
+        if not self.config.registry_path:
+            self.trace.write("phase_transition", "orchestrator",
+                             {"phase": "register", "note": "single-table mode (no registry)"})
+            return PhaseOutput(Phase.REGISTER, "single-table mode", 0, 0.0)
+        reg = Registry.from_yaml(Path(self.config.registry_path))
+        reg_dir = Path(self.config.registry_path).resolve().parent
+        reg = profile_registry(reg, self.root, registry_dir=reg_dir)
+        for d in reg.datasets:
+            self.ledger.upsert_dataset(
+                run_id=self.run_id, name=d.name, role=d.role, path=d.path,
+                primary_key=d.primary_key, temporal_column=d.temporal_column,
+                grain=d.grain, arrival_lag_days=d.arrival_lag_days,
+                references=d.references or {}, n_rows=d.n_rows,
+                columns=d.columns,
+            )
+        # Point dataset_path at the FACT table so legacy code-paths still work.
+        fact = next((d for d in reg.datasets if d.role == "fact"), None)
+        if fact:
+            p = Path(fact.path)
+            if not p.is_absolute():
+                # try repo-root → registry-dir → project-root
+                from pathlib import Path as _P
+                repo_root = _P(__file__).resolve().parents[2]
+                reg_dir = _P(self.config.registry_path).resolve().parent
+                for cand in [repo_root / fact.path,
+                             reg_dir / fact.path,
+                             reg_dir.parent / fact.path,
+                             self.root / fact.path]:
+                    if cand.exists():
+                        p = cand
+                        break
+            self.config.dataset_path = str(p.resolve())
+        # Persist updated config (dataset_path resolved) to the ledger.
+        import json as _json
+        self.ledger.update_run(self.run_id,
+                               config_json=_json.dumps(self.config.model_dump(mode="json")))
+        self._store_state({
+            "registry_loaded": True,
+            "n_datasets": len(reg.datasets),
+            "ontology": reg.ontology,
+        })
+        self.trace.write("phase_transition", "orchestrator",
+                         {"phase": "register", "n_datasets": len(reg.datasets),
+                          "roles": sorted({d.role for d in reg.datasets})})
+        return PhaseOutput(Phase.REGISTER,
+                           f"registered {len(reg.datasets)} datasets", 0, 0.0)
+
+    # ------------------------------------------------------- phase: kg_build
+    def phase_kg_build(self) -> PhaseOutput:
+        self.state.set_phase(Phase.KG_BUILD)
+        if not self.config.registry_path:
+            return PhaseOutput(Phase.KG_BUILD, "skipped (no registry)", 0, 0.0)
+        reg = Registry.from_yaml(Path(self.config.registry_path))
+        # Use ledger-cached datasets so we don't re-read files
+        for ds in reg.datasets:
+            row = next((r for r in self.ledger.list_datasets(self.run_id)
+                        if r["name"] == ds.name), None)
+            if row:
+                ds.n_rows = row["n_rows"]
+                ds.columns = row["columns"]
+        ont = Ontology.load(self.config.ontology or reg.ontology)
+        g = build_graph(reg, ont)
+        persist_graph(g, self.ledger, self.run_id)
+        from ..kg import graph_summary
+        summary = graph_summary(g)
+        self._store_state({"kg_summary": summary})
+        self.trace.write("phase_transition", "orchestrator",
+                         {"phase": "kg_build", **summary})
+        return PhaseOutput(Phase.KG_BUILD,
+                           f"graph: {summary['total_nodes']} nodes, "
+                           f"{summary['total_edges']} edges", 0, 0.0)
+
     # -------------------------------------------------------- phase: profile
     def phase_profile(self) -> PhaseOutput:
         self.state.set_phase(Phase.PROFILE)
+        if not self.config.dataset_path:
+            return PhaseOutput(Phase.PROFILE, "skipped (no dataset_path)", 0, 0.0)
         agent = ProfilerAgent()
         result = agent.run(self._ctx())
-        # Persist summary as a finding so later phases can quote it.
         self.ledger.add_finding(
             self.run_id, "profiler", "summary",
             result.final_text[:8000] or "(no summary)",
         )
-        # Persist last summary in run state.
         self._store_state({"profile_summary": result.final_text})
         return self._phase_output(Phase.PROFILE, result)
+
+    # ----------------------------------------------------- phase: understand
+    def phase_understand(self) -> PhaseOutput:
+        self.state.set_phase(Phase.UNDERSTAND)
+        agent = UnderstanderAgent()
+        result = agent.run(self._ctx())
+        self.ledger.add_finding(self.run_id, "understander", "summary",
+                                result.final_text[:8000])
+        self._store_state({"understand_summary": result.final_text})
+        return self._phase_output(Phase.UNDERSTAND, result)
+
+    # --------------------------------------------------- phase: hypothesise
+    def phase_hypothesise(self) -> PhaseOutput:
+        self.state.set_phase(Phase.HYPOTHESISE)
+        agent = HypothesiserAgent()
+        result = agent.run(self._ctx())
+        self.ledger.add_finding(self.run_id, "hypothesiser", "summary",
+                                result.final_text[:8000])
+        self._store_state({"hypothesise_summary": result.final_text})
+        return self._phase_output(Phase.HYPOTHESISE, result)
+
+    # ----------------------------------------------------- phase: decompose
+    def phase_decompose(self) -> PhaseOutput:
+        self.state.set_phase(Phase.DECOMPOSE)
+        agent = DecomposerAgent()
+        result = agent.run(self._ctx())
+        self.ledger.add_finding(self.run_id, "decomposer", "summary",
+                                result.final_text[:8000])
+        self._store_state({"decompose_summary": result.final_text})
+        return self._phase_output(Phase.DECOMPOSE, result)
 
     # ----------------------------------------------------------- phase: plan
     def phase_plan(self) -> PhaseOutput:
@@ -117,7 +228,17 @@ class Orchestrator:
     # ------------------------------------------------------- phase: generate
     def phase_generate(self) -> PhaseOutput:
         self.state.set_phase(Phase.GENERATE)
-        plan_text = self._load_state().get("plan_text", "")
+        # Prefer sub-hypothesis plan if present (new flow); fall back to plan_text
+        sub_hyps = self.ledger.list_sub_hypotheses(self.run_id)
+        if sub_hyps:
+            lines = ["## Sub-hypotheses to implement features for"]
+            for sh in sub_hyps:
+                lines.append(f"- **{sh['title']}** (sub_hypothesis_id={sh['id']})")
+                lines.append(f"  claim: {sh['claim']}")
+                lines.append(f"  feature_families: {', '.join(sh['feature_families'])}")
+            plan_text = "\n".join(lines)
+        else:
+            plan_text = self._load_state().get("plan_text", "")
         agent = CoderAgent()
         result = agent.run(self._ctx(), plan_text=plan_text)
         self._store_state({"generate_summary": result.final_text})

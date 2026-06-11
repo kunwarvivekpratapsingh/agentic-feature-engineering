@@ -1,0 +1,512 @@
+{
+  "run_id": "run_28a370d1c9dc",
+  "generated_at": "2026-06-11T19:31:20.601586+00:00",
+  "config": {
+    "project_name": "fe-project",
+    "dataset_path": "/app/examples/payments/data/auth_transactions.parquet",
+    "target_column": null,
+    "task_type": "classification",
+    "cv_strategy": "kfold",
+    "cv_folds": 5,
+    "time_column": null,
+    "group_column": null,
+    "registry_path": "/app/examples/payments/registry.yaml",
+    "ontology": "payments",
+    "problem_statement": "Detect fraudulent authorizations at decision time. We have ~2 seconds to\napprove or decline. Cost of false positive is one annoyed customer; cost\nof false negative is the full transaction amount as loss. Target FPR <= 0.5%.",
+    "model": "gpt-5.2",
+    "random_seed": 42,
+    "budget": {
+      "max_tokens": 200000,
+      "max_cost_usd": 2.5,
+      "per_call_timeout_s": 90
+    },
+    "sandbox": {
+      "image": "fe-sandbox:latest",
+      "timeout_s": 60,
+      "memory_mb": 1024,
+      "cpu_quota": 1.0,
+      "network": false
+    }
+  },
+  "totals": {
+    "n_features": 13,
+    "n_ranked": 11,
+    "n_rejected": 2,
+    "tokens": 365899,
+    "cost_usd": 0.574
+  },
+  "ranked": [
+    {
+      "rank": 1,
+      "name": "pan_velocity_24h_top_decile_x_amt_gt_median90d",
+      "family": "interaction",
+      "description": "Interaction indicator: (pan 24h velocity in top decile) AND (amount_usd > pan prior-90d median). Velocity computed as count of prior 24h auths; top-decile threshold computed globally over non-missing velocity values.",
+      "rationale": "Captures combined pattern of unusually frequent recent activity plus unusually large amount relative to cardholder baseline.",
+      "dtype": "float64",
+      "scores": {
+        "name": "pan_velocity_24h_top_decile_x_amt_gt_median90d",
+        "mi": 0.008687,
+        "abs_corr": 0.135813,
+        "shuffle_corr": 0.042005,
+        "corr_lift": 0.093808,
+        "fold_corrs": [
+          0.1022,
+          0.1623,
+          0.1374,
+          0.1886,
+          0.2579
+        ],
+        "stability": 0.763657,
+        "nan_ratio": 0.9298,
+        "n_unique": 2,
+        "composite": 0.092237,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.0,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: pan_velocity_24h_top_decile_x_amt_gt_median90d\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pan_velocity_24h_top_decile_x_amt_gt_median90d'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport numpy as np\nimport pandas as pd\n\nidx = df.index\nwork = df[['ts','pan_hash','amount_usd']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork_sorted = work.sort_values('ts')\n\nvel = pd.Series(index=work_sorted.index, dtype='float64')\nmed_flag = pd.Series(index=work_sorted.index, dtype='float64')\n\nfor pan, g in work_sorted.groupby('pan_hash', sort=False):\n    g = g.sort_values('ts')\n    g2 = g.set_index('ts')\n    v = pd.Series(1.0, index=g2.index).rolling('24h', closed='left').sum()\n    m = g2['amount_usd'].rolling('90D', closed='left').median()\n    f = (g2['amount_usd'] > m).astype('float64').where(m.notna(), other=pd.NA)\n    v.index = g.index\n    f.index = g.index\n    vel.loc[g.index] = v.values\n    med_flag.loc[g.index] = f.values\n\nvel = vel.reindex(work.index)\nmed_flag = med_flag.reindex(work.index)\n\nthr = np.nanquantile(vel.values.astype('float64'), 0.9) if np.isfinite(vel.values).any() else np.nan\nis_top = (vel >= thr).astype('float64')\ninter = (is_top * med_flag).where(med_flag.notna() & vel.notna(), other=pd.NA)\n\nsave(inter.reindex(idx))\n"
+    },
+    {
+      "rank": 2,
+      "name": "pan_velocity_6h_count",
+      "family": "rolling",
+      "description": "Cardholder (pan_hash) auth attempt count in the prior 6 hours (past-only window, excludes current).",
+      "rationale": "Medium-window attempt velocity helps capture ongoing testing/cashout sessions.",
+      "dtype": "float64",
+      "scores": {
+        "name": "pan_velocity_6h_count",
+        "mi": 0.0,
+        "abs_corr": 0.391543,
+        "shuffle_corr": 0.028649,
+        "corr_lift": 0.362894,
+        "fold_corrs": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.5547
+        ],
+        "stability": 0.333335,
+        "nan_ratio": 0.9824,
+        "n_unique": 2,
+        "composite": 0.077295,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.006939,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: pan_velocity_6h_count\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pan_velocity_6h_count'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nidx = df.index\nwork = df[['ts','pan_hash']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork_sorted = work.sort_values('ts')\n\nout = pd.Series(index=work_sorted.index, dtype='float64')\nfor pan, g in work_sorted.groupby('pan_hash', sort=False):\n    g = g.sort_values('ts')\n    g2 = g.set_index('ts')\n    cnt = pd.Series(1.0, index=g2.index).rolling('6h', closed='left').sum()\n    cnt.index = g.index\n    out.loc[g.index] = cnt.values\n\nout = out.reindex(work.index)\nsave(out.reindex(idx))\n"
+    },
+    {
+      "rank": 3,
+      "name": "device_pan_fanout_7d",
+      "family": "rolling",
+      "description": "Device-to-cardholder fanout: number of distinct pan_hash seen on the same device_id in the prior 7 days (past-only, excludes current). device_id missing yields NaN.",
+      "rationale": "Longer-window fanout captures sustained multi-card activity tied to a device.",
+      "dtype": "float64",
+      "scores": {
+        "name": "device_pan_fanout_7d",
+        "mi": 0.003908,
+        "abs_corr": 0.006824,
+        "shuffle_corr": 0.02339,
+        "corr_lift": 0.0,
+        "fold_corrs": [
+          0.0171,
+          0.0194,
+          0.051,
+          0.0134,
+          0.0874
+        ],
+        "stability": 0.571145,
+        "nan_ratio": 0.4084,
+        "n_unique": 173,
+        "composite": 0.075343,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.116649,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: device_pan_fanout_7d\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'device_pan_fanout_7d'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nidx = df.index\nwork = df[['ts','device_id','pan_hash']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork_sorted = work.sort_values('ts')\n\nout = pd.Series(index=work_sorted.index, dtype='float64')\n\nfor did, g in work_sorted.dropna(subset=['device_id']).groupby('device_id', sort=False):\n    g = g.sort_values('ts')\n    pans = g['pan_hash'].tolist()\n    times = g['ts'].tolist()\n    left = 0\n    seen = {}\n    distinct_counts = []\n    for i, (t, p) in enumerate(zip(times, pans)):\n        cutoff = t - pd.Timedelta('7d')\n        while left < i and times[left] <= cutoff:\n            oldp = pans[left]\n            seen[oldp] -= 1\n            if seen[oldp] == 0:\n                del seen[oldp]\n            left += 1\n        distinct_counts.append(float(len(seen)))\n        seen[p] = seen.get(p, 0) + 1\n    out.loc[g.index] = distinct_counts\n\nout = out.reindex(work.index)\nsave(out.reindex(idx))\n"
+    },
+    {
+      "rank": 4,
+      "name": "device_pan_fanout_24h",
+      "family": "rolling",
+      "description": "Device-to-cardholder fanout: number of distinct pan_hash seen on the same device_id in the prior 24 hours (past-only, excludes current). device_id missing yields NaN.",
+      "rationale": "Compromised devices or emulators may attempt many different cards in short periods.",
+      "dtype": "float64",
+      "scores": {
+        "name": "device_pan_fanout_24h",
+        "mi": 0.006008,
+        "abs_corr": 0.01718,
+        "shuffle_corr": 0.02156,
+        "corr_lift": 0.0,
+        "fold_corrs": [
+          0.0032,
+          0.04,
+          0.0463,
+          0.0125,
+          0.0963
+        ],
+        "stability": 0.548835,
+        "nan_ratio": 0.4084,
+        "n_unique": 36,
+        "composite": 0.071931,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.912651,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: device_pan_fanout_24h\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'device_pan_fanout_24h'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nidx = df.index\nwork = df[['ts','device_id','pan_hash']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork_sorted = work.sort_values('ts')\n\nout = pd.Series(index=work_sorted.index, dtype='float64')\n\nfor did, g in work_sorted.dropna(subset=['device_id']).groupby('device_id', sort=False):\n    g = g.sort_values('ts')\n    # For each row, count distinct pans among prior 24h\n    pans = g['pan_hash'].tolist()\n    times = g['ts'].tolist()\n    left = 0\n    seen = {}\n    distinct_counts = []\n    for i, (t, p) in enumerate(zip(times, pans)):\n        # advance left to keep window (t-24h, t)\n        cutoff = t - pd.Timedelta('24h')\n        while left < i and times[left] <= cutoff:\n            oldp = pans[left]\n            seen[oldp] -= 1\n            if seen[oldp] == 0:\n                del seen[oldp]\n            left += 1\n        distinct_counts.append(float(len(seen)))\n        seen[p] = seen.get(p, 0) + 1\n    out.loc[g.index] = distinct_counts\n\n# rows with missing device_id => NaN\nout = out.reindex(work.index)\nsave(out.reindex(idx))\n"
+    },
+    {
+      "rank": 5,
+      "name": "pan_amount_zscore_30d",
+      "family": "rolling",
+      "description": "Cardholder (pan_hash) transaction amount_usd z-score vs prior 30 days: (amount_usd - mean_30d)/std_30d computed on past-only window (excludes current).",
+      "rationale": "Fraud often manifests as sudden spend spikes relative to a cardholder\u2019s recent baseline.",
+      "dtype": "float64",
+      "scores": {
+        "name": "pan_amount_zscore_30d",
+        "mi": 0.0,
+        "abs_corr": 0.002846,
+        "shuffle_corr": 0.007633,
+        "corr_lift": 0.0,
+        "fold_corrs": [
+          0.0124,
+          0.013,
+          0.0301,
+          0.0098,
+          0.0027
+        ],
+        "stability": 0.600947,
+        "nan_ratio": 0.5568,
+        "n_unique": 2216,
+        "composite": 0.064509,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.098117,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: pan_amount_zscore_30d\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pan_amount_zscore_30d'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport numpy as np\nimport pandas as pd\n\nidx = df.index\nwork = df[['ts','pan_hash','amount_usd']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork_sorted = work.sort_values('ts')\n\nout = pd.Series(index=work_sorted.index, dtype='float64')\n\nfor pan, g in work_sorted.groupby('pan_hash', sort=False):\n    g = g.sort_values('ts')\n    g2 = g.set_index('ts')\n    mean = g2['amount_usd'].rolling('30D', closed='left').mean()\n    std = g2['amount_usd'].rolling('30D', closed='left').std(ddof=0)\n    z = (g2['amount_usd'] - mean) / std.replace(0, np.nan)\n    z.index = g.index\n    out.loc[g.index] = z.values\n\nout = out.reindex(work.index)\nsave(out.reindex(idx))\n"
+    },
+    {
+      "rank": 6,
+      "name": "pan_amount_zscore_90d",
+      "family": "rolling",
+      "description": "Cardholder (pan_hash) transaction amount_usd z-score vs prior 90 days: (amount_usd - mean_90d)/std_90d computed on past-only window (excludes current).",
+      "rationale": "A longer baseline can better detect unusual high-ticket purchases compared to historical behavior.",
+      "dtype": "float64",
+      "scores": {
+        "name": "pan_amount_zscore_90d",
+        "mi": 0.000364,
+        "abs_corr": 0.000521,
+        "shuffle_corr": 0.002374,
+        "corr_lift": 0.0,
+        "fold_corrs": [
+          0.0497,
+          0.0059,
+          0.0246,
+          0.0081,
+          0.0098
+        ],
+        "stability": 0.54433,
+        "nan_ratio": 0.4604,
+        "n_unique": 2698,
+        "composite": 0.063008,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.944343,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: pan_amount_zscore_90d\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pan_amount_zscore_90d'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport numpy as np\nimport pandas as pd\n\nidx = df.index\nwork = df[['ts','pan_hash','amount_usd']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork_sorted = work.sort_values('ts')\n\nout = pd.Series(index=work_sorted.index, dtype='float64')\n\nfor pan, g in work_sorted.groupby('pan_hash', sort=False):\n    g = g.sort_values('ts')\n    g2 = g.set_index('ts')\n    mean = g2['amount_usd'].rolling('90D', closed='left').mean()\n    std = g2['amount_usd'].rolling('90D', closed='left').std(ddof=0)\n    z = (g2['amount_usd'] - mean) / std.replace(0, np.nan)\n    z.index = g.index\n    out.loc[g.index] = z.values\n\nout = out.reindex(work.index)\nsave(out.reindex(idx))\n"
+    },
+    {
+      "rank": 7,
+      "name": "merchant_velocity_7d_cnp_threeds_none_failed",
+      "family": "rolling",
+      "description": "For CNP (entry_mode in {ecom,moto}) with threeds_status in {none, failed}, compute merchant_id prior 7-day auth attempt count (velocity), past-only (excludes current row).",
+      "rationale": "Attack traffic often clusters at merchants with higher recent CNP attempts lacking strong 3DS authentication.",
+      "dtype": "float64",
+      "scores": {
+        "name": "merchant_velocity_7d_cnp_threeds_none_failed",
+        "mi": 0.0,
+        "abs_corr": 0.007665,
+        "shuffle_corr": 0.015977,
+        "corr_lift": 0.0,
+        "fold_corrs": [
+          0.0596,
+          0.0586,
+          0.0098,
+          0.0043,
+          0.0323
+        ],
+        "stability": 0.584879,
+        "nan_ratio": 0.6728,
+        "n_unique": 199,
+        "composite": 0.049696,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.080743,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: merchant_velocity_7d_cnp_threeds_none_failed\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'merchant_velocity_7d_cnp_threeds_none_failed'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nidx = df.index\nwork = df[['ts','merchant_id','entry_mode','threeds_status']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork['is_cnp'] = work['entry_mode'].isin(['ecom','moto'])\nwork['is_3ds_weak'] = work['threeds_status'].isin(['none','failed'])\nmask = work['is_cnp'] & work['is_3ds_weak']\n\nwork_sorted = work.sort_values('ts')\nout = pd.Series(index=work_sorted.index, dtype='float64')\n\nfor mid, g in work_sorted.groupby('merchant_id', sort=False):\n    g = g.sort_values('ts')\n    g2 = g.set_index('ts')\n    cnt = pd.Series(1.0, index=g2.index).rolling('7D', closed='left').sum()\n    cnt.index = g.index\n    out.loc[g.index] = cnt.values\n\nout = out.reindex(work.index)\nout = out.where(mask, other=pd.NA)\n\nsave(out.reindex(idx))\n"
+    },
+    {
+      "rank": 8,
+      "name": "pan_decline_rate_7d_cnp_threeds_none_failed",
+      "family": "rolling",
+      "description": "For CNP (entry_mode in {ecom,moto}) with threeds_status in {none, failed}, compute cardholder (pan_hash) prior 7-day decline rate (#declined/#auths) using past-only window.",
+      "rationale": "Weak/absent 3DS in CNP combined with elevated prior declines on the same card can indicate repeated failed attempts and higher fraud risk.",
+      "dtype": "float64",
+      "scores": {
+        "name": "pan_decline_rate_7d_cnp_threeds_none_failed",
+        "mi": 0.0,
+        "abs_corr": 0.014588,
+        "shuffle_corr": 0.034147,
+        "corr_lift": 0.0,
+        "fold_corrs": [
+          0.1352,
+          0.066,
+          0.0404,
+          0.066,
+          0.0436
+        ],
+        "stability": 0.672455,
+        "nan_ratio": 0.874,
+        "n_unique": 5,
+        "composite": 0.047091,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.103193,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: pan_decline_rate_7d_cnp_threeds_none_failed\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pan_decline_rate_7d_cnp_threeds_none_failed'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nidx = df.index\nwork = df[['ts','pan_hash','entry_mode','threeds_status','auth_decision']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork['is_cnp'] = work['entry_mode'].isin(['ecom','moto'])\nwork['is_3ds_weak'] = work['threeds_status'].isin(['none','failed'])\nmask = work['is_cnp'] & work['is_3ds_weak']\nwork['is_declined'] = (work['auth_decision'] == 'declined').astype(int)\n\nwork_sorted = work.sort_values('ts')\nout = pd.Series(index=work_sorted.index, dtype='float64')\n\nfor pan, g in work_sorted.groupby('pan_hash', sort=False):\n    g = g.sort_values('ts')\n    g2 = g.set_index('ts')\n    denom = g2['is_declined'].rolling('7D', closed='left').count()\n    num = g2['is_declined'].rolling('7D', closed='left').sum()\n    rate = num / denom\n    rate.index = g.index\n    out.loc[g.index] = rate.values\n\nout = out.reindex(work.index)\nout = out.where(mask, other=pd.NA)\n\nsave(out.reindex(idx))\n"
+    },
+    {
+      "rank": 9,
+      "name": "pan_decline_rate_30d_cnp_weak_cvv_avs",
+      "family": "rolling",
+      "description": "For CNP (entry_mode in {ecom,moto}) transactions with weak CVV/AVS (cvv_result or avs_result in {mismatch, notprovided}), compute cardholder (pan_hash) prior 30-day decline rate (#declined / #auths) using past-only window.",
+      "rationale": "Card testing/low-quality CNP auths often show weak verification signals and elevated recent declines for the same cardholder.",
+      "dtype": "float64",
+      "scores": {
+        "name": "pan_decline_rate_30d_cnp_weak_cvv_avs",
+        "mi": 0.0,
+        "abs_corr": 0.027385,
+        "shuffle_corr": 0.026554,
+        "corr_lift": 0.000831,
+        "fold_corrs": [
+          0.08,
+          0.1081,
+          0.0216,
+          0.2091,
+          0.0658
+        ],
+        "stability": 0.607312,
+        "nan_ratio": 0.845,
+        "n_unique": 9,
+        "composite": 0.037212,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.806842,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: pan_decline_rate_30d_cnp_weak_cvv_avs\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pan_decline_rate_30d_cnp_weak_cvv_avs'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\n# ensure time sort but return aligned to original index\nidx = df.index\nwork = df[['ts','pan_hash','entry_mode','cvv_result','avs_result','auth_decision']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork['is_cnp'] = work['entry_mode'].isin(['ecom','moto'])\nwork['weak_cvv'] = work['cvv_result'].isin(['mismatch','notprovided'])\nwork['weak_avs'] = work['avs_result'].isin(['mismatch','notprovided'])\nwork['weak_sig'] = work['is_cnp'] & (work['weak_cvv'] | work['weak_avs'])\nwork['is_declined'] = (work['auth_decision'] == 'declined').astype(int)\n\n# compute prior 30d decline rate per pan_hash\n# Use groupby rolling on time index, excluding current row.\nwork_sorted = work.sort_values('ts')\n\nrates = pd.Series(index=work_sorted.index, dtype='float64')\n\nfor pan, g in work_sorted.groupby('pan_hash', sort=False):\n    g = g.sort_values('ts')\n    g2 = g.set_index('ts')\n    # rolling counts excluding current observation (closed='left')\n    denom = g2['is_declined'].rolling('30D', closed='left').count()\n    num = g2['is_declined'].rolling('30D', closed='left').sum()\n    rate = (num / denom).reindex(g2.index)\n    rate.index = g.index  # align back to original row indices within sorted frame\n    rates.loc[g.index] = rate.values\n\nout = rates.reindex(work.index)\n# Only meaningful for weak CNP; otherwise set NaN\nout = out.where(work['weak_sig'], other=pd.NA)\n\nsave(out.reindex(idx))\n"
+    },
+    {
+      "rank": 10,
+      "name": "pan_velocity_24h_count",
+      "family": "rolling",
+      "description": "Cardholder (pan_hash) auth attempt count in the prior 24 hours (past-only window, excludes current).",
+      "rationale": "Daily window velocity captures sustained abnormal activity on a cardholder.",
+      "dtype": "float64",
+      "scores": {
+        "name": "pan_velocity_24h_count",
+        "mi": 0.0,
+        "abs_corr": 0.041772,
+        "shuffle_corr": 0.050503,
+        "corr_lift": 0.0,
+        "fold_corrs": [
+          0.0149,
+          0.0533,
+          0.0269,
+          0.0267,
+          0.173
+        ],
+        "stability": 0.502497,
+        "nan_ratio": 0.9298,
+        "n_unique": 2,
+        "composite": 0.007519,
+        "redundant_with": null,
+        "max_corr_with_kept": 0.621326,
+        "retained": true
+      },
+      "code": "# auto-generated wrapper for feature: pan_velocity_24h_count\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pan_velocity_24h_count'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nidx = df.index\nwork = df[['ts','pan_hash']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork_sorted = work.sort_values('ts')\n\nout = pd.Series(index=work_sorted.index, dtype='float64')\nfor pan, g in work_sorted.groupby('pan_hash', sort=False):\n    g = g.sort_values('ts')\n    g2 = g.set_index('ts')\n    cnt = pd.Series(1.0, index=g2.index).rolling('24h', closed='left').sum()\n    cnt.index = g.index\n    out.loc[g.index] = cnt.values\n\nout = out.reindex(work.index)\nsave(out.reindex(idx))\n"
+    },
+    {
+      "rank": 11,
+      "name": "pan_amt_gt_pan_median_90d",
+      "family": "rolling",
+      "description": "Indicator that amount_usd exceeds the cardholder's (pan_hash) prior 90-day median amount_usd (past-only).",
+      "rationale": "Testing/cashout interactions often involve both high velocity and amounts higher than the card\u2019s usual purchase size.",
+      "dtype": "float64",
+      "scores": {
+        "name": "pan_amt_gt_pan_median_90d",
+        "mi": 0.0,
+        "abs_corr": 0.024359,
+        "shuffle_corr": 0.010299,
+        "corr_lift": 0.01406,
+        "fold_corrs": [
+          0.0775,
+          0.0047,
+          0.0307,
+          0.0079,
+          0.0729
+        ],
+        "stability": 0.554499,
+        "nan_ratio": 0.2368,
+        "n_unique": 2,
+        "composite": 0.091438,
+        "redundant_with": "pan_velocity_24h_top_decile_x_amt_gt_median90d",
+        "max_corr_with_kept": 1.0,
+        "retained": false
+      },
+      "code": "# auto-generated wrapper for feature: pan_amt_gt_pan_median_90d\nimport os, json, sys\nimport pandas as pd\nimport numpy as np\n\nDATASET_PATH = os.environ[\"DATASET_PATH\"]\nOUTPUT_DIR = os.environ[\"OUTPUT_DIR\"]\nFEATURE_NAME = 'pan_amt_gt_pan_median_90d'\n\nif DATASET_PATH.endswith((\".parquet\", \".pq\")):\n    df = pd.read_parquet(DATASET_PATH)\nelse:\n    df = pd.read_csv(DATASET_PATH)\n\ndef save(series):\n    s = pd.Series(series, name=FEATURE_NAME).reset_index(drop=True)\n    out = pd.DataFrame({\"row_index\": np.arange(len(s)), FEATURE_NAME: s})\n    out.to_parquet(os.path.join(OUTPUT_DIR, FEATURE_NAME + \".parquet\"),\n                   index=False)\n    print(json.dumps({\n        \"feature\": FEATURE_NAME,\n        \"dtype\": str(out[FEATURE_NAME].dtype),\n        \"n_nan\": int(out[FEATURE_NAME].isna().sum()),\n        \"n\": int(len(out)),\n    }))\n\n# --- agent code below ---\nimport pandas as pd\n\nidx = df.index\nwork = df[['ts','pan_hash','amount_usd']].copy()\nwork['ts'] = pd.to_datetime(work['ts'], utc=True)\nwork_sorted = work.sort_values('ts')\n\nout = pd.Series(index=work_sorted.index, dtype='float64')\n\nfor pan, g in work_sorted.groupby('pan_hash', sort=False):\n    g = g.sort_values('ts')\n    g2 = g.set_index('ts')\n    med = g2['amount_usd'].rolling('90D', closed='left').median()\n    flag = (g2['amount_usd'] > med).astype('float64')\n    # if no history, set NaN\n    flag = flag.where(med.notna(), other=pd.NA)\n    flag.index = g.index\n    out.loc[g.index] = flag.values\n\nout = out.reindex(work.index)\nsave(out.reindex(idx))\n"
+    }
+  ],
+  "rejected": [
+    {
+      "name": "pan_velocity_1h",
+      "family": "rolling",
+      "description": "Cardholder (pan_hash) auth attempt count in the prior 1 hour (past-only window, excludes current).",
+      "rationale": "Short-window bursts of attempts can signal testing/cashout patterns."
+    },
+    {
+      "name": "pan_velocity_1h_count",
+      "family": "rolling",
+      "description": "Cardholder (pan_hash) auth attempt count in the prior 1 hour (past-only window, excludes current).",
+      "rationale": "Short-window bursts of attempts can signal testing/cashout patterns."
+    }
+  ],
+  "findings": [
+    {
+      "id": 1,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "understander",
+      "category": "summary",
+      "body": "- **Objective (decision-time fraud):** For each **authorization** (`auth`, grain = *one row per authorization request*), decide **approve vs decline** within ~2 seconds, using only information available at/ before **`auth.ts`**.\n- **Candidate target:** `fraudulent_authorization` (binary per `auth_id`: 1 if later labeled fraudulent / leads to fraud lifecycle signal; else 0). Label source is the **`fraud`** table (role = label; `confirmed_at` arrives with lag **[3, 45] days**; `n_rows=194` vs `auth.n_rows=5000`).\n- **Primary evaluation constraint/metric:** **FPR <= 0.5%** at the operating threshold. Optimize expected loss where **FN cost \u2248 `auth.amount_usd`** (full transaction amount) and FP cost is customer friction/annoyance.\n- **Temporal origin (\u201cmoment of decision\u201d):** `auth.ts`.\n\n- **Entities in scope (from payments ontology / schema):** `authorization`, `card`, `merchant`, `device`.\n- **Key evidence from fact table (`auth`) sample/stats:** 5000 rows, 28 columns; examples include `amount_usd`, `entry_mode`, `cvv_result`, `avs_result`, `threeds_status`, `merchant_id`, `device_id`, `ip_country`, etc. Missingness: `device_id` missing **2042/5000**, `ip_country` missing **2042/5000**, `decline_reason_code` missing **4435/5000**.\n\n- **Leakage controls (hazard key = `fraud_at_auth_time`):**\n  - **forbidden_tables:** `[\"settlement\", \"chargebacks\"]`\n  - **forbidden_columns:** `[\"auth.issuer_score\", \"fraud.confirmed_at\", \"fraud.fraud_type\", \"fraud.loss_amount_usd\", \"fraud.recovery_status\", \"clearing.presentment_amount\", \"clearing.presentment_ts\"]`\n  - Must follow temporal rule: *every cross-table aggregate MUST filter joined_table.<temporal_column> <= current auth.ts* (and avoid forbidden joins per rule).\n\n- **Recorded problem space:** `ps_cb6220700a39`",
+      "created_at": "2026-06-11T19:26:54.975041+00:00"
+    },
+    {
+      "id": 2,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "hypothesiser",
+      "category": "summary",
+      "body": "## Recorded top-level hypotheses (data-grounded)\n\n1) **High-risk CNP authentication signals**  \n**Statement:** Fraudulent authorizations are more likely for e-commerce/MOTO transactions with weak authentication outcomes such as CVV/AVS mismatch or 3DS failed/absent status.  \n**Rationale:** In the authorization (transaction) entity, card-not-present entry modes and negative CVV/AVS/3DS outcomes are standard fraud indicators available at decision time.  \n**Evidence (auth sample):** `entry_mode` includes `ecom`/`moto`; observed negative auth signals in sample such as `(moto, cvv=nomatch)`, `(ecom, avs=nomatch)`, and `threeds_status=failed` (sample_n=30 from `auth`).\n\n2) **Unusual high-amount transactions**  \n**Statement:** Fraudulent authorizations are disproportionately concentrated in higher transaction amounts and amount spikes relative to typical spend for the same PAN.  \n**Rationale:** Since FN cost scales with `amount_usd`, high-amount outliers and within-PAN amount anomalies are economically aligned with fraud risk and are available at `auth.ts`.  \n**Evidence (auth stats):** `amount_usd` is heavy-tailed (`mean`=67.36, `std`=106.86, `min`=0.58, `p25`=17.20, `p50`=36.72; `pan_hash` unique=1184 over 5000 auths).\n\n3) **Device reused across many cards**  \n**Statement:** Fraudulent authorizations are more likely when the same `device_id` is used across many different PANs (high device-to-card fanout), consistent with testing/stolen card activity.  \n**Rationale:** This is a device-entity cross-entity-fanout pattern (device\u2192cardholder) commonly seen in card testing/automation and can be computed using only past auths.  \n**Evidence (auth stats):** `device_id` has 89 unique non-null values, with one device `Dc9a74a326a3c` appearing **1344** times; `device_id` missing 2042/5000.\n\n4) **Merchant or MCC localized fraud**  \n**Statement:** Fraudulent authorizations cluster in specific merchants and/or MCC categories that experience elevated attack rates over time.  \n**Rationale:** Merchant entity risk concentration (by `merchant_id` and `mcc`) is a canonical fraud pattern and can be derived from historical authorizations only.  \n**Evidence (auth stats/sample):** `merchant_id` unique=83, with top merchant `M8ec1139cb4` appearing **1743** times; MCCs in sample include 5300, 5816, 4511, 7995, 4829 (sample_n=30).\n\n5) **Cross-border geo inconsistency**  \n**Statement:** Fraudulent authorizations are more likely when `ip_country` differs from the `card_country` and/or `merchant_country`, indicating geo-inconsistent access.  \n**Rationale:** Geo-consistency (transaction entity) is a standard decision-time risk concept; mismatches can indicate compromised credentials, proxy/VPN use, or account takeover.  \n**Evidence (auth sample/stats):** `ip_country` missing 2042/5000; sample shows clear mismatches like `(ip=MX, card=GB, merchant=BR)`, `(ip=US, card=DE, merchant=CA)`, `(ip=JP, card=US, merchant=CA)` (sample_n=30).",
+      "created_at": "2026-06-11T19:27:39.226743+00:00"
+    },
+    {
+      "id": 3,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "decomposer",
+      "category": "warning",
+      "body": "Forbidden columns provided by user (auth.issuer_score and several fraud.* fields) are not flagged as leaky by kg_is_leaky(label_leakage), but will still be treated as forbidden per instructions and avoided in sub-hypotheses.",
+      "created_at": "2026-06-11T19:27:49.353049+00:00"
+    },
+    {
+      "id": 4,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "decomposer",
+      "category": "summary",
+      "body": "| parent_hypothesis | sub-hyp | families |\n|---|---|---|\n| High-risk CNP authentication signals | CNP weak CVV/AVS signals (CNP entry_mode with CVV/AVS mismatch/notprovided \u2192 higher fraud; leverage **decline_rate** template on cardholder prior 30d) | decline_rate |\n| High-risk CNP authentication signals | 3DS absent/failed in CNP (threeds_status \u2208 {none, failed} \u2192 higher fraud; use **velocity** (merchant) + **decline_rate** (cardholder) prior 7d) | velocity, decline_rate |\n| Unusual high-amount transactions | Cardholder amount spike (z-score) (high **amount_zscore** on amount_usd per pan_hash over 30d/90d \u2192 higher fraud) | amount_zscore |\n| Unusual high-amount transactions | Cardholder high recent spend velocity (high **velocity** per pan_hash in 1h/6h/24h + high amount_usd interaction \u2192 higher fraud) | velocity |\n| Device reused across many cards | Device-to-cardholder fanout surge (high **cross_entity_fanout**: distinct pan_hash per device_id in 24h/7d \u2192 higher fraud) | cross_entity_fanout |\n| Device reused across many cards | High device decline rate suggests enumeration (high **decline_rate** for device_id in 24h/7d \u2192 higher fraud on subsequent attempts) | decline_rate |\n| Merchant or MCC localized fraud | Merchant attack-rate via decline surges (high merchant **velocity** + elevated associated cardholder **decline_rate** in 24h/7d \u2192 higher merchant fraud incidence) | velocity, decline_rate |\n| Merchant or MCC localized fraud | Merchant amount anomaly (high merchant **amount_zscore** over 30d/90d \u2192 higher fraud) | amount_zscore |\n| Cross-border geo inconsistency | IP vs card country mismatch with IP velocity (ip_country != card_country + high **velocity** for ip_country in 1h/24h \u2192 higher fraud) | velocity |\n| Cross-border geo inconsistency | Merchant-country vs card-country cross-border + merchant fanout (merchant_country != card_country + high **cross_entity_fanout** distinct pan_hash per merchant_id in 7d/30d \u2192 higher fraud) | cross_entity_fanout |",
+      "created_at": "2026-06-11T19:28:36.103578+00:00"
+    },
+    {
+      "id": 5,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "coder",
+      "category": "note",
+      "body": "Dataset has timestamp column `ts` (UTC). Plan says time_column none, but to implement velocity/rolling features we will use `ts` and strictly use past-only windows (closed='left'). device_id and ip_country have ~40% missing; features will return 0/NaN appropriately.",
+      "created_at": "2026-06-11T19:28:39.587807+00:00"
+    },
+    {
+      "id": 6,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "coder",
+      "category": "warning",
+      "body": "Pandas warns Timedelta string '7d' deprecated in this env; used in device_pan_fanout_7d. Feature computed correctly but future-proofing would use '7D'.",
+      "created_at": "2026-06-11T19:30:05.977495+00:00"
+    },
+    {
+      "id": 7,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "critic",
+      "category": "rejection",
+      "body": "REJECT pan_velocity_1h_count: Nearly all values are NaN (99.66% missing) and the non-missing series is constant (all 1.0). This is effectively unusable and likely indicates a windowing/implementation issue for this dataset.",
+      "created_at": "2026-06-11T19:30:22.742874+00:00"
+    },
+    {
+      "id": 8,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "critic",
+      "category": "warning",
+      "body": "pan_velocity_6h_count: Extremely sparse (98.24% NaN) with very low support (only values 1-2). Likely low utility; verify whether windowing is correct and whether NaNs should be 0 when no prior events exist.",
+      "created_at": "2026-06-11T19:30:22.747538+00:00"
+    },
+    {
+      "id": 9,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "critic",
+      "category": "warning",
+      "body": "pan_velocity_24h_count: Very high missingness (92.98% NaN) and only values 1-2 when present. Likely low utility; consider whether NaNs should be 0 for no prior events.",
+      "created_at": "2026-06-11T19:30:22.750912+00:00"
+    },
+    {
+      "id": 10,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "critic",
+      "category": "warning",
+      "body": "pan_velocity_24h_top_decile_x_amt_gt_median90d: Very high missingness (92.98% NaN), inherited from pan_velocity_24h_count. Also note potential look-ahead/target leakage risk if the 'top decile' threshold was computed using the full dataset including evaluation periods; ensure threshold is computed within training folds only.",
+      "created_at": "2026-06-11T19:30:22.756346+00:00"
+    },
+    {
+      "id": 11,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "critic",
+      "category": "warning",
+      "body": "pan_decline_rate_7d_cnp_threeds_none_failed: Very high missingness (87.40% NaN). Likely because the segment condition rarely holds or insufficient history; confirm intended NaN semantics vs 0/undefined.",
+      "created_at": "2026-06-11T19:30:22.759890+00:00"
+    },
+    {
+      "id": 12,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "critic",
+      "category": "warning",
+      "body": "pan_decline_rate_30d_cnp_weak_cvv_avs: Very high missingness (84.50% NaN). Likely segment is rare; confirm NaN semantics.",
+      "created_at": "2026-06-11T19:30:22.763863+00:00"
+    },
+    {
+      "id": 13,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "critic",
+      "category": "warning",
+      "body": "merchant_velocity_7d_cnp_threeds_none_failed: High missingness (67.28% NaN). Consider filling missing with 0 (no prior attempts) if appropriate; otherwise confirm that NaN means 'segment not applicable'.",
+      "created_at": "2026-06-11T19:30:22.767479+00:00"
+    },
+    {
+      "id": 14,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "critic",
+      "category": "warning",
+      "body": "pan_amount_zscore_30d: High missingness (55.68% NaN) and extreme values (min -2786, max 6227). This often indicates near-zero historical std; confirm std floor/regularization to avoid blow-ups.",
+      "created_at": "2026-06-11T19:30:22.771514+00:00"
+    },
+    {
+      "id": 15,
+      "run_id": "run_28a370d1c9dc",
+      "agent": "critic",
+      "category": "warning",
+      "body": "pan_amount_zscore_90d: Substantial missingness (46.04% NaN) and extreme values (min -2786, max 6227). Check handling of tiny std (add epsilon / clip z-scores).",
+      "created_at": "2026-06-11T19:30:22.775796+00:00"
+    }
+  ],
+  "summaries": {
+    "profile": "",
+    "plan": "",
+    "generate": "",
+    "critique": "## Implemented features audited (12)\n\n### Rejected (1)\n\n- **pan_velocity_1h_count**  \n  **REJECT**: 99.66% missing and the non-missing values are **constant** (all `1.0`, `n_unique=1`). This is effectively unusable and suggests a windowing/implementation mismatch for this dataset.\n\n### Kept, with warnings (8)\n\n- **pan_velocity_6h_count**: 98.24% NaN; only values `1\u20132`. Likely low signal; verify whether \u201cno prior events\u201d should be `0` rather than NaN.\n- **pan_velocity_24h_count**: 92.98% NaN; only values `1\u20132`. Same concern as above.\n- **pan_velocity_24h_top_decile_x_amt_gt_median90d**: 92.98% NaN (inherits from velocity). Also **potential look-ahead risk** if \u201ctop decile\u201d threshold is computed globally over all rows rather than within training folds/time splits.\n- **pan_decline_rate_7d_cnp_threeds_none_failed**: 87.40% NaN; segment/history sparsity likely. Confirm intended NaN meaning vs 0/undefined.\n- **pan_decline_rate_30d_cnp_weak_cvv_avs**: 84.50% NaN; segment rare. Confirm NaN semantics.\n- **merchant_velocity_7d_cnp_threeds_none_failed**: 67.28% NaN; consider whether NaN should be `0` when no prior attempts exist (vs \u201cnot applicable\u201d).\n- **pan_amount_zscore_30d**: 55.68% NaN and extreme z-scores (min `-2786`, max `6227`) \u2192 typical of near-zero historical std; add std floor/clip.\n- **pan_amount_zscore_90d**: 46.04% NaN and similarly extreme values; same std-floor/clip concern.\n\n### Kept, no issues found from feature outputs alone (3)\n\n- **pan_amt_gt_pan_median_90d**: Reasonable missingness (23.68%), binary values.\n- **device_pan_fanout_24h**: Moderate missingness (40.84%, consistent with missing device_id); non-constant, plausible range.\n- **device_pan_fanout_7d**: Same as above; wider plausible range.\n\n## Leakage / look-ahead / determinism checks\n- No direct target encoding detected from the feature value distributions alone.  \n- **Potential look-ahead risk** flagged for the *global* \u201ctop decile\u201d threshold in `pan_velocity_24h_top_decile_x_amt_gt_median90d` if computed using all rows (must be computed within training folds/splits).  \n- No evidence of non-determinism from the saved outputs (but cannot fully verify without code).\n\n---\n\n### Summary\n- **Total reviewed:** 12  \n- **Kept:** 11  \n- **Rejected:** 1  \n- **Rejection reasons:**\n  - `pan_velocity_1h_count`: ~all NaN + constant when present (effectively broken/unusable)."
+  }
+}

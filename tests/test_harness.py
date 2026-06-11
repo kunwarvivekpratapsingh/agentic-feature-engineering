@@ -56,7 +56,8 @@ def test_state_machine(project):
     assert sm.current == Phase.INIT
     sm.set_phase(Phase.PROFILE)
     assert sm.current == Phase.PROFILE
-    assert sm.needs_approval(Phase.PROFILE) is True
+    assert sm.needs_approval(Phase.UNDERSTAND) is True
+    assert sm.needs_approval(Phase.HYPOTHESISE) is True
     assert sm.needs_approval(Phase.GENERATE) is False
 
 

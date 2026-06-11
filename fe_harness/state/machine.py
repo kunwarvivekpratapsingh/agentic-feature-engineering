@@ -9,7 +9,12 @@ from ..memory import FeatureLedger
 
 class Phase(str, Enum):
     INIT = "init"
+    REGISTER = "register"
+    KG_BUILD = "kg_build"
     PROFILE = "profile"
+    UNDERSTAND = "understand"
+    HYPOTHESISE = "hypothesise"
+    DECOMPOSE = "decompose"
     PLAN = "plan"
     GENERATE = "generate"
     CRITIQUE = "critique"
@@ -19,12 +24,16 @@ class Phase(str, Enum):
 
 
 ORDER: list[Phase] = [
-    Phase.INIT, Phase.PROFILE, Phase.PLAN, Phase.GENERATE,
-    Phase.CRITIQUE, Phase.RANK, Phase.REPORT, Phase.DONE,
+    Phase.INIT, Phase.REGISTER, Phase.KG_BUILD, Phase.PROFILE,
+    Phase.UNDERSTAND, Phase.HYPOTHESISE, Phase.DECOMPOSE,
+    Phase.PLAN, Phase.GENERATE, Phase.CRITIQUE, Phase.RANK,
+    Phase.REPORT, Phase.DONE,
 ]
 
 # Human-in-the-loop checkpoints occur AFTER these phases complete.
-APPROVAL_AFTER: set[Phase] = {Phase.PROFILE, Phase.PLAN, Phase.CRITIQUE}
+APPROVAL_AFTER: set[Phase] = {
+    Phase.UNDERSTAND, Phase.HYPOTHESISE, Phase.CRITIQUE,
+}
 
 
 class StateMachine:

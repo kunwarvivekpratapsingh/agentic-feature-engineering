@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
-from .schema import SCHEMA_SQL
+from .schema import SCHEMA_SQL, MIGRATIONS
 
 
 def _now() -> str:
@@ -48,6 +48,8 @@ class FeatureRecord:
     dtype: Optional[str] = None
     score_json: str = "{}"
     rank: Optional[int] = None
+    sub_hypothesis_id: Optional[str] = None
+    family_role: Optional[str] = None
     created_at: str = field(default_factory=_now)
     updated_at: str = field(default_factory=_now)
 
@@ -72,6 +74,11 @@ class FeatureLedger:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
             c.executescript(SCHEMA_SQL)
+            for sql in MIGRATIONS:
+                try:
+                    c.execute(sql)
+                except sqlite3.OperationalError:
+                    pass  # column already exists
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
@@ -251,3 +258,133 @@ class FeatureLedger:
                 (run_id,),
             ).fetchall()
         return [dict(r) for r in rows]
+
+
+    # ---------- Datasets ----------
+    def upsert_dataset(self, run_id: str, name: str, role: str, path: str,
+                      primary_key: Optional[str], temporal_column: Optional[str],
+                      grain: str, arrival_lag_days: Optional[list],
+                      references: dict, n_rows: int, columns: list) -> None:
+        with self._conn() as c:
+            c.execute("DELETE FROM datasets WHERE run_id=? AND name=?", (run_id, name))
+            c.execute(
+                """INSERT INTO datasets (run_id, name, role, path, primary_key,
+                   temporal_column, grain, arrival_lag_days, references_json,
+                   n_rows, columns_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (run_id, name, role, path, primary_key, temporal_column, grain,
+                 json.dumps(arrival_lag_days), json.dumps(references),
+                 int(n_rows), json.dumps(columns)),
+            )
+
+    def list_datasets(self, run_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM datasets WHERE run_id=? ORDER BY role, name",
+                (run_id,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["arrival_lag_days"] = json.loads(d.pop("arrival_lag_days") or "null")
+            d["references"] = json.loads(d.pop("references_json") or "{}")
+            d["columns"] = json.loads(d.pop("columns_json") or "[]")
+            out.append(d)
+        return out
+
+    # ---------- Problem Space ----------
+    def create_problem_space(self, run_id: str, statement: str,
+                             entities: list, decision: str,
+                             outcome_metric: str, candidate_target: str,
+                             temporal_origin: str, forbidden_tables: list,
+                             forbidden_columns: list, evidence: dict) -> str:
+        pid = _uid("ps_")
+        with self._conn() as c:
+            c.execute(
+                """INSERT INTO problem_spaces
+                   (id, run_id, statement, entities_json, decision, outcome_metric,
+                    candidate_target, temporal_origin, forbidden_tables_json,
+                    forbidden_columns_json, evidence_json, status, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (pid, run_id, statement, json.dumps(entities), decision,
+                 outcome_metric, candidate_target, temporal_origin,
+                 json.dumps(forbidden_tables), json.dumps(forbidden_columns),
+                 json.dumps(evidence), "draft", _now()),
+            )
+        return pid
+
+    def get_problem_space(self, run_id: str) -> Optional[dict]:
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT * FROM problem_spaces WHERE run_id=? ORDER BY created_at DESC LIMIT 1",
+                (run_id,)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        for k in ["entities_json", "forbidden_tables_json",
+                  "forbidden_columns_json", "evidence_json"]:
+            d[k.replace("_json", "")] = json.loads(d.pop(k) or "null")
+        return d
+
+    # ---------- Hypotheses ----------
+    def add_hypothesis(self, run_id: str, problem_space_id: str,
+                       title: str, statement: str, rationale: str,
+                       evidence: dict) -> str:
+        hid = _uid("hyp_")
+        with self._conn() as c:
+            c.execute(
+                """INSERT INTO hypotheses
+                   (id, run_id, problem_space_id, title, statement, rationale,
+                    evidence_json, status, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                (hid, run_id, problem_space_id, title, statement, rationale,
+                 json.dumps(evidence), "proposed", _now()),
+            )
+        return hid
+
+    def list_hypotheses(self, run_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM hypotheses WHERE run_id=? ORDER BY created_at",
+                (run_id,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["evidence"] = json.loads(d.pop("evidence_json") or "{}")
+            out.append(d)
+        return out
+
+    # ---------- Sub-hypotheses ----------
+    def add_sub_hypothesis(self, run_id: str, hypothesis_id: str,
+                           title: str, claim: str,
+                           feature_families: list, evidence: dict) -> str:
+        sid = _uid("sh_")
+        with self._conn() as c:
+            c.execute(
+                """INSERT INTO sub_hypotheses
+                   (id, run_id, hypothesis_id, title, claim,
+                    feature_families_json, evidence_json, status, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                (sid, run_id, hypothesis_id, title, claim,
+                 json.dumps(feature_families), json.dumps(evidence),
+                 "proposed", _now()),
+            )
+        return sid
+
+    def list_sub_hypotheses(self, run_id: str,
+                            hypothesis_id: Optional[str] = None) -> list[dict]:
+        with self._conn() as c:
+            if hypothesis_id:
+                rows = c.execute(
+                    """SELECT * FROM sub_hypotheses WHERE run_id=? AND hypothesis_id=?
+                       ORDER BY created_at""",
+                    (run_id, hypothesis_id)).fetchall()
+            else:
+                rows = c.execute(
+                    "SELECT * FROM sub_hypotheses WHERE run_id=? ORDER BY created_at",
+                    (run_id,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["feature_families"] = json.loads(d.pop("feature_families_json") or "[]")
+            d["evidence"] = json.loads(d.pop("evidence_json") or "{}")
+            out.append(d)
+        return out

@@ -4,3 +4,6 @@ from .planner import PlannerAgent  # noqa: F401
 from .coder import CoderAgent  # noqa: F401
 from .critic import CriticAgent  # noqa: F401
 from .evaluator import EvaluatorAgent  # noqa: F401
+from .understander import UnderstanderAgent  # noqa: F401
+from .hypothesiser import HypothesiserAgent  # noqa: F401
+from .decomposer import DecomposerAgent  # noqa: F401

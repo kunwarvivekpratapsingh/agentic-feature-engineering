@@ -293,6 +293,89 @@ def get_report(run_id: str, root: Optional[str] = Query(None)):
     return {"markdown": md_text, "html": html, "json": payload}
 
 
+@api.get("/runs/{run_id}/problem_space")
+def get_problem_space(run_id: str, root: Optional[str] = Query(None)):
+    r = _resolve_root(root)
+    with _ledger(r) as c:
+        row = c.execute(
+            "SELECT * FROM problem_spaces WHERE run_id=? ORDER BY created_at DESC LIMIT 1",
+            (run_id,)).fetchone()
+    if not row:
+        return {"problem_space": None}
+    d = dict(row)
+    for k in ["entities_json", "forbidden_tables_json",
+              "forbidden_columns_json", "evidence_json"]:
+        d[k.replace("_json", "")] = _safe_json(d.pop(k))
+    return {"problem_space": d}
+
+
+@api.get("/runs/{run_id}/hypotheses")
+def get_hypotheses(run_id: str, root: Optional[str] = Query(None)):
+    r = _resolve_root(root)
+    with _ledger(r) as c:
+        hyps = _rows(c, "SELECT * FROM hypotheses WHERE run_id=? ORDER BY created_at",
+                     (run_id,))
+        subs = _rows(c, "SELECT * FROM sub_hypotheses WHERE run_id=? ORDER BY created_at",
+                     (run_id,))
+        feats = _rows(c, "SELECT id, name, family, status, dtype, rank, "
+                         "score_json, sub_hypothesis_id FROM features WHERE run_id=?",
+                     (run_id,))
+    for h in hyps:
+        h["evidence"] = _safe_json(h.pop("evidence_json"))
+    sub_index: dict = {}
+    for s in subs:
+        s["feature_families"] = _safe_json(s.pop("feature_families_json"))
+        s["evidence"] = _safe_json(s.pop("evidence_json"))
+        s["features"] = []
+        sub_index[s["id"]] = s
+    for f in feats:
+        f["scores"] = _safe_json(f.pop("score_json"))
+        sid = f.get("sub_hypothesis_id")
+        if sid and sid in sub_index:
+            sub_index[sid]["features"].append(f)
+    hyp_index = {h["id"]: {**h, "sub_hypotheses": []} for h in hyps}
+    for s in sub_index.values():
+        if s["hypothesis_id"] in hyp_index:
+            hyp_index[s["hypothesis_id"]]["sub_hypotheses"].append(s)
+    return {"hypotheses": list(hyp_index.values()),
+            "totals": {"hypotheses": len(hyps),
+                       "sub_hypotheses": len(subs), "features": len(feats)}}
+
+
+@api.get("/runs/{run_id}/datasets")
+def get_datasets(run_id: str, root: Optional[str] = Query(None)):
+    r = _resolve_root(root)
+    with _ledger(r) as c:
+        rows = _rows(c, "SELECT * FROM datasets WHERE run_id=? ORDER BY role, name",
+                     (run_id,))
+    for d in rows:
+        d["arrival_lag_days"] = _safe_json(d.pop("arrival_lag_days"))
+        d["references"] = _safe_json(d.pop("references_json"))
+        d["columns"] = _safe_json(d.pop("columns_json"))
+    return {"datasets": rows, "count": len(rows)}
+
+
+@api.get("/runs/{run_id}/kg")
+def get_kg(run_id: str, root: Optional[str] = Query(None)):
+    r = _resolve_root(root)
+    with _ledger(r) as c:
+        nodes = _rows(c, "SELECT * FROM kg_nodes WHERE run_id=?", (run_id,))
+        edges = _rows(c, "SELECT * FROM kg_edges WHERE run_id=?", (run_id,))
+    for n in nodes:
+        n["props"] = _safe_json(n.pop("props_json"))
+    for e in edges:
+        e["props"] = _safe_json(e.pop("props_json"))
+    node_kinds: dict = {}
+    edge_kinds: dict = {}
+    for n in nodes:
+        node_kinds[n["kind"]] = node_kinds.get(n["kind"], 0) + 1
+    for e in edges:
+        edge_kinds[e["kind"]] = edge_kinds.get(e["kind"], 0) + 1
+    return {"nodes": nodes, "edges": edges,
+            "summary": {"node_kinds": node_kinds, "edge_kinds": edge_kinds,
+                        "total_nodes": len(nodes), "total_edges": len(edges)}}
+
+
 # --------------------------------------------------------------------- helpers
 def _safe_json(s: str | dict) -> dict:
     if isinstance(s, dict):

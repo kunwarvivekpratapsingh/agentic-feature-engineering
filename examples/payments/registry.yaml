@@ -1,0 +1,58 @@
+# Multi-table payments registry — load via `fe init --registry examples/payments/registry.yaml`
+
+problem_statement: |
+  Detect fraudulent authorizations at decision time. We have ~2 seconds to
+  approve or decline. Cost of false positive is one annoyed customer; cost
+  of false negative is the full transaction amount as loss. Target FPR <= 0.5%.
+
+ontology: payments
+
+datasets:
+  - name: auth
+    path: examples/payments/data/auth_transactions.parquet
+    role: fact
+    primary_key: auth_id
+    temporal_column: ts
+    grain: one row per authorization request
+
+  - name: fraud
+    path: examples/payments/data/fraud_labels.parquet
+    role: label
+    primary_key: label_id
+    references: { auth_id: auth.auth_id }
+    temporal_column: confirmed_at
+    arrival_lag_days: [3, 45]
+
+  - name: clearing
+    path: examples/payments/data/clearing_records.parquet
+    role: lifecycle
+    primary_key: clearing_id
+    references: { auth_id: auth.auth_id }
+    temporal_column: presentment_ts
+    arrival_lag_days: [0, 2]
+
+  - name: settlement
+    path: examples/payments/data/settlement_records.parquet
+    role: lifecycle
+    primary_key: settlement_id
+    references: { clearing_id: clearing.clearing_id }
+    temporal_column: settlement_date
+    arrival_lag_days: [1, 3]
+
+  - name: chargebacks
+    path: examples/payments/data/chargebacks.parquet
+    role: lifecycle
+    primary_key: chargeback_id
+    references: { auth_id: auth.auth_id }
+    temporal_column: initiated_at
+    arrival_lag_days: [5, 120]
+
+  - name: merchants
+    path: examples/payments/data/merchants.parquet
+    role: dimension
+    primary_key: merchant_id
+
+  - name: devices
+    path: examples/payments/data/devices.parquet
+    role: dimension
+    primary_key: device_id
