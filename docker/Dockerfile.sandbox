@@ -1,0 +1,25 @@
+# Sandbox image preloaded with stats-only dependencies.
+# Used by the harness when Docker is available on the host.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN pip install --no-cache-dir \
+    "pandas>=2.0" \
+    "polars>=1.0" \
+    "numpy>=1.24" \
+    "scipy>=1.11" \
+    "scikit-learn>=1.3" \
+    "pyarrow>=14.0"
+
+# Non-root user for the sandbox
+RUN useradd -m -s /bin/bash sandbox
+USER sandbox
+WORKDIR /work
+
+# Network is disabled by the harness at `docker run` time; this image is just
+# a deterministic, minimal Python env. No entrypoint — the harness passes
+# `python -u main.py` directly.
+CMD ["python", "-c", "print('fe-sandbox ready')"]
