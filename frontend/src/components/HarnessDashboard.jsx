@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { marked } from "marked";
 import { api } from "@/lib/api";
 import { TID } from "@/constants/testIds";
+import NewRunModal from "./NewRunModal";
+import LiveRunTab from "./LiveRunTab";
 
 const PHASE_COLOR = {
   init: "violet",
@@ -26,6 +28,7 @@ const PHASE_ORDER = [
 ];
 
 const TABS = [
+  { key: "live",       label: "Live" },
   { key: "overview",   label: "Overview" },
   { key: "problem",    label: "Problem" },
   { key: "hypotheses", label: "Hypotheses" },
@@ -59,7 +62,7 @@ function Empty({ icon = "—", children }) {
   );
 }
 
-function Sidebar({ projects, projectRoot, setProjectRoot, runs, activeRun, setActiveRun }) {
+function Sidebar({ projects, projectRoot, setProjectRoot, runs, activeRun, setActiveRun, onNewRun }) {
   return (
     <aside className="sidebar">
       <div className="brand-mark mb-5" style={{ fontSize: 14, display: "flex", alignItems: "center" }}>
@@ -68,6 +71,15 @@ function Sidebar({ projects, projectRoot, setProjectRoot, runs, activeRun, setAc
           viewer
         </span>
       </div>
+
+      <button
+        data-testid={TID.newRunBtn}
+        className="btn primary w-full mb-4"
+        onClick={onNewRun}
+        style={{ justifyContent: "center" }}
+      >
+        + New run
+      </button>
 
       {projects?.length > 1 && (
         <>
@@ -864,29 +876,44 @@ export default function HarnessDashboard() {
   const [activeRun, setActiveRun] = useState(null);
   const [runDetail, setRunDetail] = useState(null);
   const [tab, setTab] = useState("overview");
+  const [showNewRun, setShowNewRun] = useState(false);
+  const [runsRefreshKey, setRunsRefreshKey] = useState(0);
+
+  // Poll active run details while a pipeline is running so the side-cards
+  // (phase / cost / counts) stay in sync with what Live shows.
+  useEffect(() => {
+    if (!activeRun) return;
+    let cancelled = false;
+    const fetchOne = () =>
+      api.run(activeRun, projectRoot).then((d) => { if (!cancelled) setRunDetail(d); });
+    fetchOne();
+    const id = setInterval(() => {
+      if (cancelled) return;
+      const phase = runDetail?.phase;
+      const status = runDetail?.status;
+      if (status === "complete" || status === "failed") return;
+      if (phase === "done") return;
+      fetchOne();
+    }, 2500);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [activeRun, projectRoot, runDetail?.phase, runDetail?.status, runsRefreshKey]);
 
   useEffect(() => {
     api.projects().then((d) => {
       setProjects(d.projects || []);
       if (d.projects?.length && !projectRoot) setProjectRoot(d.projects[0].root);
     });
-  }, [projectRoot]);
+  }, [projectRoot, runsRefreshKey]);
 
   useEffect(() => {
     if (!projectRoot) return;
     setRuns(null);
-    setActiveRun(null);
     api.runs(projectRoot).then((d) => {
       setRuns(d.runs || []);
-      if (d.runs?.length) setActiveRun(d.runs[0].id);
+      if (d.runs?.length && !activeRun) setActiveRun(d.runs[0].id);
     });
-  }, [projectRoot]);
-
-  useEffect(() => {
-    if (!activeRun) return;
-    setRunDetail(null);
-    api.run(activeRun, projectRoot).then(setRunDetail);
-  }, [activeRun, projectRoot]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectRoot, runsRefreshKey]);
 
   return (
     <div className="app-shell">
@@ -897,6 +924,7 @@ export default function HarnessDashboard() {
         runs={runs}
         activeRun={activeRun}
         setActiveRun={setActiveRun}
+        onNewRun={() => setShowNewRun(true)}
       />
 
       <div>
@@ -904,7 +932,7 @@ export default function HarnessDashboard() {
           <div className="brand-mark" data-testid={TID.appTitle}>
             <span className="dot" /> agentic feature engineering harness
             <span style={{ marginLeft: 10, fontWeight: 400, color: "var(--fg-dim)" }}>
-              · viewer
+              · live
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -917,9 +945,9 @@ export default function HarnessDashboard() {
         <main className="main">
           {!activeRun && (
             <Empty icon="◇">
-              <div className="text-sm">Select a run from the left to begin.</div>
+              <div className="text-sm">No run selected.</div>
               <div className="text-xs mt-2">
-                Don&apos;t have one? Run <kbd>fe init</kbd> then <kbd>fe run -y</kbd> in your terminal.
+                Click <kbd>+ New run</kbd> on the left, or run <kbd>fe init</kbd> &amp; <kbd>fe run -y</kbd> in your terminal.
               </div>
             </Empty>
           )}
@@ -930,7 +958,7 @@ export default function HarnessDashboard() {
                 {TABS.map((t) => (
                   <button
                     key={t.key}
-                    data-testid={TID.tabTrigger(t.key)}
+                    data-testid={t.key === "live" ? TID.tabLive : TID.tabTrigger(t.key)}
                     className={`tab-btn ${tab === t.key ? "active" : ""}`}
                     onClick={() => setTab(t.key)}
                   >
@@ -939,6 +967,13 @@ export default function HarnessDashboard() {
                 ))}
               </div>
 
+              {tab === "live" && (
+                <LiveRunTab
+                  runId={activeRun}
+                  projectRoot={projectRoot}
+                  onRunFinished={() => setRunsRefreshKey((k) => k + 1)}
+                />
+              )}
               {tab === "overview" && (
                 runDetail ? <Overview run={runDetail} /> : <Spinner />
               )}
@@ -964,6 +999,19 @@ export default function HarnessDashboard() {
           )}
         </main>
       </div>
+
+      {showNewRun && (
+        <NewRunModal
+          onClose={() => setShowNewRun(false)}
+          onCreated={({ runId, root }) => {
+            setShowNewRun(false);
+            setProjectRoot(root);
+            setActiveRun(runId);
+            setTab("live");
+            setRunsRefreshKey((k) => k + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

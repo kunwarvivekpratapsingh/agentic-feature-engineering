@@ -1,0 +1,41 @@
+{
+  "summary": "Validated agentic fe-harness live-run feature end-to-end. Backend: 8/8 pytest tests pass — /api/templates, /api/projects, POST /runs/new (demo), POST /runs/{id}/start, GET /runs/{id}/events SSE stream (verified `created`, `phase_start`, `phase_done` status events AND real trace JSON events within 30s window), regression /runs/run_28a370d1c9dc/export under /app/demo-payments (200 text/plain + X-Feature-Count header), POST /uploads/csv accept+reject. Frontend: New-run button opens modal, 3 mode cards switch correctly (demo→template select, csv→file/target/timecol inputs, custom→workspace path + folder-layout callout). Submitting demo mode creates run, closes modal, jumps to Live tab where phase timeline renders and 22 live trace events streamed in <15s (PHASE_TRANSITION, TOOL_CALL, TOOL_RESULT, AGENT_MESSAGE — all real fe-harness types). Regression: all 11 tabs (live, overview, problem, hypotheses, datasets, kg, features, trace, findings, approvals, report) render under demo-payments project.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "HarnessDashboard / project switching", "issue": "Switching project while `activeRun` is set causes axios 404 toast — old run_id is re-queried against the new root. Should reset activeRun (and tab→'live' default) when project changes.", "selector": "[data-testid=\"project-select\"]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Project select dropdown", "issues": ["React hydration warning: `<span>` cannot be a child of `<option>`. Some custom option markup is wrapping text in a <span>. Causes a console error on every page load."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_live_runs_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Low) Fix project-select hydration error: remove <span> children inside <option> elements.",
+    "(Medium) When user changes project, clear activeRun + reset to a safe default tab so stale run_id doesn't 404 against the new root."
+  ],
+  "critical_code_review_comments": [
+    "live_runs.py SSE generator never times out — if a client subscribes to a run_id that never starts, the connection sits in an infinite `await asyncio.sleep(0.5)` loop. Consider an inactivity timeout.",
+    "live_runs.py `_absolutise_registry` assumes the source registry lives 2 dirs below repo root (`parents[2]`) — works for /app/examples/payments/registry.yaml but is fragile. Consider deriving repo_root from an env var or a config constant.",
+    "Workspaces created via UI accumulate under /app/workspaces and are never cleaned. Add a TTL/sweep or admin endpoint, otherwise disk grows unbounded across tests.",
+    "POST /uploads/csv allows .parquet despite the path/route name `uploads/csv` — either rename to `/uploads/dataset` or restrict to .csv only.",
+    "No auth on /runs/new, /runs/{id}/start, /uploads/csv — any caller can launch GPT-5.2 runs that consume real EMERGENT_LLM_KEY budget. Recommend a token/secret for the live-router endpoints before production."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_live_runs_api.py (NEW)"
+  ],
+  "success_rate": {"backend": "100% (8/8 pytest)", "frontend": "~95% (modal+live flow perfect; one stale-activeRun 404 + one hydration warning)"},
+  "test_credentials": "EMERGENT_LLM_KEY auto-loaded from /app/.env (no other creds required).",
+  "seed_data_creation": "Created test demo workspaces /app/workspaces/20260611-200832-TEST-pytest and /app/workspaces/20260611-200903-payments via the /api/runs/new endpoint; these will linger.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend regression: run `pytest /app/backend/tests/test_live_runs_api.py -v`. Existing completed run for export check: run_id=run_28a370d1c9dc at /app/demo-payments. Frontend new-run flow lands on Live tab with EventSource stream — wait ~10–15s for first trace events. Be aware that switching projects in the sidebar while a Live run is active will trigger an axios 404 toast (known minor bug).",
+  "rca of the issue": "The 404 on project switch: HarnessDashboard keeps `activeRun` set after `setActiveRun + setTab('live')` post-creation. When the user picks a different project from the sidebar, the LiveRunTab + run-detail components fetch /api/runs/{old_run_id}?root={new_root}. The ledger at the new root has no such run_id → server.py raises HTTP 404 in get_run(). Fix: reset activeRun=null (and tab='overview') in HarnessDashboard's onProjectChange handler."
+}

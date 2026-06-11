@@ -37,4 +37,18 @@ export const api = {
       .then((r) => r.data),
   report: (id, root) =>
     client.get(`/runs/${id}/report`, { params: { root } }).then((r) => r.data),
+  // ---- live / new-run additions ----
+  templates: () => client.get("/templates").then((r) => r.data),
+  newRun: (body) => client.post("/runs/new", body).then((r) => r.data),
+  startRun: (id, root) =>
+    client.post(`/runs/${id}/start`, null, { params: { root } }).then((r) => r.data),
+  uploadCsv: (file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return client
+      .post("/uploads/csv", fd, { headers: { "Content-Type": "multipart/form-data" } })
+      .then((r) => r.data);
+  },
+  eventsUrl: (id, root) =>
+    `${API}/runs/${id}/events?root=${encodeURIComponent(root || "")}`,
 };

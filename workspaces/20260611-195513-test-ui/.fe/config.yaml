@@ -1,0 +1,23 @@
+project_name: fe-project
+dataset_path: null
+target_column: null
+task_type: classification
+cv_strategy: kfold
+cv_folds: 5
+time_column: null
+group_column: null
+registry_path: /app/workspaces/20260611-195513-test-ui/registry.yaml
+ontology: payments
+problem_statement: Detect fraud at auth time. Cost ratio 1:50.
+model: gpt-5.2
+random_seed: 42
+budget:
+  max_tokens: 200000
+  max_cost_usd: 2.5
+  per_call_timeout_s: 90
+sandbox:
+  image: fe-sandbox:latest
+  timeout_s: 60
+  memory_mb: 1024
+  cpu_quota: 1.0
+  network: false

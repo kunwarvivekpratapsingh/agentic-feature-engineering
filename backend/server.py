@@ -22,6 +22,8 @@ from starlette.middleware.cors import CORSMiddleware
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
+# Also load the repo-root .env (where EMERGENT_LLM_KEY etc. live)
+load_dotenv(ROOT_DIR.parent / ".env", override=False)
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -32,11 +34,18 @@ logger = logging.getLogger("fe-viewer")
 def _project_roots() -> list[Path]:
     """Discover `.fe/` project directories.
 
-    Order: FE_PROJECT_ROOTS (CSV) → FE_PROJECT_ROOT → none.
+    Order: live-created workspaces (UI) → FE_PROJECT_ROOTS (CSV) →
+    FE_PROJECT_ROOT → none.
     """
     csv = os.environ.get("FE_PROJECT_ROOTS", "")
     singletons = os.environ.get("FE_PROJECT_ROOT", "")
     candidates: list[Path] = []
+    # Lazy import so this file stays importable in isolation (e.g. tests).
+    try:
+        from live_runs import extra_roots as _extra
+        candidates.extend(_extra())
+    except Exception:
+        pass
     for token in (csv.split(",") if csv else []) + [singletons]:
         t = token.strip()
         if not t:
@@ -405,7 +414,7 @@ def export_features(run_id: str, root: Optional[str] = Query(None),
     )
 
 
-# --------------------------------------------------------------------- helpers
+def _safe_json(s):
     if isinstance(s, dict):
         return s
     try:
@@ -415,7 +424,10 @@ def export_features(run_id: str, root: Optional[str] = Query(None),
 
 
 # -----------------------------------------------------------------------------
+from live_runs import live as _live_router  # noqa: E402
+
 app.include_router(api)
+app.include_router(_live_router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
