@@ -376,8 +376,36 @@ def get_kg(run_id: str, root: Optional[str] = Query(None)):
                         "total_nodes": len(nodes), "total_edges": len(edges)}}
 
 
+@api.get("/runs/{run_id}/export")
+def export_features(run_id: str, root: Optional[str] = Query(None),
+                    include_rejected: bool = Query(False)):
+    """Return a stand-alone features.py module as plain text."""
+    from fastapi.responses import PlainTextResponse
+    import tempfile, json as _json
+    from fe_harness.config import FEConfig
+    from fe_harness.export import export_module
+    from fe_harness.memory import FeatureLedger
+    r = _resolve_root(root)
+    led = FeatureLedger(r / ".fe" / "ledger.sqlite")
+    run = led.get_run(run_id)
+    if not run:
+        raise HTTPException(404, f"run {run_id} not found")
+    cfg = FEConfig(**_json.loads(run.config_json))
+    with tempfile.NamedTemporaryFile("w+", suffix=".py", delete=False) as tmp:
+        info = export_module(run_id=run_id, ledger=led, config=cfg,
+                             out_path=Path(tmp.name),
+                             include_rejected=include_rejected)
+        text = Path(tmp.name).read_text()
+    return PlainTextResponse(
+        text,
+        headers={
+            "X-Feature-Count": str(info["n_features"]),
+            "Content-Disposition": f'attachment; filename="features_{run_id}.py"',
+        },
+    )
+
+
 # --------------------------------------------------------------------- helpers
-def _safe_json(s: str | dict) -> dict:
     if isinstance(s, dict):
         return s
     try:

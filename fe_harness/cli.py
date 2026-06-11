@@ -458,6 +458,39 @@ def trace_cmd(run_id: Optional[str] = typer.Option(None, "--run"),
 
 
 # ----------------------------------------------------------------- /fe-runs
+@app.command("export")
+def export_cmd(
+    run_id: Optional[str] = typer.Option(None, "--run"),
+    out: Path = typer.Option(Path("features.py"), "--out", "-o",
+                              help="Output path for the generated module"),
+    include_rejected: bool = typer.Option(False, "--all",
+                                          help="Include rejected/non-retained features too"),
+    root: Optional[Path] = typer.Option(None, "--root"),
+):
+    """Emit a stand-alone `features.py` module from the ranked feature set.
+
+    The generated file is drop-in: `from features import compute_all_features`.
+    """
+    from .config import FEConfig
+    from .export import export_module
+    r = _root(root)
+    rid = _resolve_run_id(r, run_id)
+    led = _ledger(r)
+    run = led.get_run(rid)
+    cfg = FEConfig(**json.loads(run.config_json))
+    info = export_module(run_id=rid, ledger=led, config=cfg,
+                         out_path=Path(out).expanduser().resolve(),
+                         include_rejected=include_rejected)
+    console.print(f"[green]✓[/] wrote [bold]{info['n_features']}[/] features → "
+                  f"[cyan]{info['path']}[/]")
+    if info.get("names"):
+        for n in info["names"][:10]:
+            console.print(f"   · {n}")
+        if len(info["names"]) > 10:
+            console.print(f"   … +{len(info['names']) - 10} more")
+
+
+# ----------------------------------------------------------------- /fe-runs
 @app.command("runs")
 def runs_cmd(root: Optional[Path] = typer.Option(None, "--root")):
     """List all runs in the project."""
